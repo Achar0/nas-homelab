@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -62,7 +63,7 @@ fun DeskScreen(s: DeskState, modifier: Modifier = Modifier) {
       Modifier.fillMaxSize().offset(s.driftX, s.driftY).padding(horizontal = 40.dp, vertical = 24.dp),
       horizontalArrangement = Arrangement.spacedBy(40.dp),
     ) {
-      Column(Modifier.weight(1.35f).fillMaxHeight()) {
+      Column(Modifier.weight(1.6f).fillMaxHeight()) {
         Text(dateLine(s.now), color = SECONDARY, fontSize = 22.sp)
         s.battery?.let { b -> banner(b.level, b.charging) }?.let {
           Spacer(Modifier.height(10.dp))
@@ -74,13 +75,13 @@ fun DeskScreen(s: DeskState, modifier: Modifier = Modifier) {
       Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.End) {
         BatteryLine(s.battery)
         Spacer(Modifier.weight(1f))
-        Text(s.now.format(HM), color = PRIMARY, fontSize = 108.sp, fontWeight = FontWeight.Light, maxLines = 1)
+        Text(s.now.format(HM), color = PRIMARY, fontSize = 88.sp, fontWeight = FontWeight.Light, maxLines = 1)
         Spacer(Modifier.height(8.dp))
         WeatherBlock(s.desk)
         Spacer(Modifier.weight(1f))
         Text(
           s.nas.first, color = if (s.nas.second) AMBER else SECONDARY, fontSize = 20.sp,
-          maxLines = 1, overflow = TextOverflow.Ellipsis,
+          maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
         )
       }
     }
@@ -103,12 +104,12 @@ private fun PlanColumn(plan: Plan?, now: ZonedDateTime) {
   }
   val cur = plan.current
   if (cur != null) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Dot(cur.color, 14.dp)
+    Row(verticalAlignment = Alignment.Top) {
+      Dot(cur.color, 14.dp, Modifier.padding(top = 12.dp))
       Spacer(Modifier.width(14.dp))
-      Text("ORA", color = SECONDARY, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+      Text("ORA", color = SECONDARY, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
       Spacer(Modifier.width(12.dp))
-      Line(cur.title, PRIMARY, 32.sp, FontWeight.Medium)
+      Line(cur.title, PRIMARY, 30.sp, FontWeight.Medium)
     }
     Spacer(Modifier.height(12.dp))
     Progress(cur, now.toInstant().toEpochMilli())
@@ -124,8 +125,8 @@ private fun PlanColumn(plan: Plan?, now: ZonedDateTime) {
     Line("Niente in programma", SECONDARY, 26.sp)
   }
   plan.next.forEach { b ->
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
-      Dot(b.color, 10.dp)
+    Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(bottom = 14.dp)) {
+      Dot(b.color, 10.dp, Modifier.padding(top = 10.dp))
       Spacer(Modifier.width(16.dp))
       Text(hm(b.start, now.zone), color = SECONDARY, fontSize = 22.sp)
       Spacer(Modifier.width(14.dp))
@@ -135,12 +136,13 @@ private fun PlanColumn(plan: Plan?, now: ZonedDateTime) {
 }
 
 @Composable
-private fun Line(text: String, color: Color, size: TextUnit, weight: FontWeight = FontWeight.Normal) =
-  Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Line(
+  text: String, color: Color, size: TextUnit, weight: FontWeight = FontWeight.Normal, align: TextAlign? = null,
+) = Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = align)
 
 @Composable
-private fun Dot(color: Int, size: Dp) =
-  Box(Modifier.size(size).clip(CircleShape).background(if (color == 0) SECONDARY else Color(color)))
+private fun Dot(color: Int, size: Dp, modifier: Modifier = Modifier) =
+  Box(modifier.size(size).clip(CircleShape).background(if (color == 0) SECONDARY else Color(color)))
 
 @Composable
 private fun Progress(b: Block, now: Long) {
@@ -165,5 +167,5 @@ private fun BatteryLine(b: Battery?) {
 private fun WeatherBlock(d: Desk?) {
   if (d?.temp == null) return
   Text("${d.icon ?: ""} ${d.temp}°", color = PRIMARY, fontSize = 34.sp)
-  d.tip?.let { Line(it, SECONDARY, 20.sp) }
+  d.tip?.let { Line(it, SECONDARY, 20.sp, align = TextAlign.End) }
 }

@@ -11,11 +11,13 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -31,7 +33,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val POLL_MS = 60_000L
-private const val DRIFT_DP = 6f   // burn-in care: the whole layout moves a little once a minute
+private const val DRIFT_DP = 6f      // burn-in care: the whole layout moves a little once a minute
+private const val HOLD_MS = 2_000L   // Settings: two fingers held this long (one finger opened them by accident)
+
+/** Calls `onHold` when two fingers stay down for HOLD_MS; lifting either one first cancels. */
+private suspend fun PointerInputScope.twoFingerHold(onHold: () -> Unit) = awaitEachGesture {
+  awaitFirstDown(requireUnconsumed = false)
+  // Wait for the second finger; the gesture ends here if the first one lifts alone.
+  var down = 1
+  while (down == 1) down = awaitPointerEvent().changes.count { it.pressed }
+  if (down < 2) return@awaitEachGesture
+  // AwaitPointerEventScope.withTimeoutOrNull: null means two fingers were still down at HOLD_MS.
+  val lifted = withTimeoutOrNull(HOLD_MS) {
+    while (awaitPointerEvent().changes.count { it.pressed } >= 2) Unit
+  }
+  if (lifted == null) onHold()
+}
 
 class MainActivity : ComponentActivity() {
   private lateinit var prefs: Prefs
@@ -76,7 +93,7 @@ class MainActivity : ComponentActivity() {
       } else {
         DeskScreen(
           DeskState(now, plan, desk, nasLine(desk, failures, badToken), battery, drift.first.dp, drift.second.dp),
-          Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { settings = true }) },
+          Modifier.pointerInput(Unit) { twoFingerHold { settings = true } },
         )
       }
     }
