@@ -42,6 +42,12 @@ class PlanningTest {
     assertEquals(listOf("Systems", "Circuits", "Lab theory"), p.next.map { it.title })
   }
 
+  @Test fun two_next_while_a_block_is_running() {
+    val p = plan(friday, ms(18, 8, 30), zone)
+    assertEquals("Systems", p.current?.title)
+    assertEquals(listOf("Circuits", "Lab theory"), p.next.map { it.title })
+  }
+
   @Test fun overlap_latest_start_wins() {
     val p = plan(listOf(block("Long", 18, 14, 0, 16, 0), block("Short", 18, 14, 15, 15, 0)), ms(18, 14, 30), zone)
     assertEquals("Short", p.current?.title)

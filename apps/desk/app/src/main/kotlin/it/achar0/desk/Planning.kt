@@ -11,6 +11,7 @@ data class Block(val title: String, val start: Long, val end: Long, val color: I
 data class Plan(val allDay: List<Block>, val current: Block?, val next: List<Block>, val tomorrow: Boolean)
 
 private const val NEXT_MAX = 3
+private const val NEXT_WITH_CURRENT = 2   // two-line titles: the current block plus 2 fill the screen
 
 fun plan(blocks: List<Block>, now: Long, zone: ZoneId): Plan {
   val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
@@ -25,7 +26,7 @@ fun plan(blocks: List<Block>, now: Long, zone: ZoneId): Plan {
   val current = timed.filter { it.start <= now && now < it.end }.maxByOrNull { it.start }
   val laterToday = timed.filter { it.start > now && it.start < tomorrowStart }
   if (current != null || laterToday.isNotEmpty()) {
-    return Plan(allDay, current, laterToday.take(NEXT_MAX), false)
+    return Plan(allDay, current, laterToday.take(if (current != null) NEXT_WITH_CURRENT else NEXT_MAX), false)
   }
   val tomorrow = timed.filter { it.start >= tomorrowStart && it.start < dayAfter }
   return Plan(allDay, null, tomorrow.take(NEXT_MAX), true)
