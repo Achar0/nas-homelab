@@ -30,6 +30,12 @@ class Status(unittest.TestCase):
         self.assertEqual(desk.status(items), {"ok": False, "items": [{"title": "B", "level": "urgent"},
                                                                       {"title": "A", "level": "normal"}]})
 
+    def test_resolved_items_are_not_problems(self):
+        items = [{"title": "Homepage is down", "level": "normal", "resolved": True},
+                 {"title": "Flagged", "level": "normal", "resolved": False}]
+        self.assertEqual(desk.status(items), {"ok": False, "items": [{"title": "Flagged", "level": "normal"}]})
+        self.assertEqual(desk.status(items[:1]), {"ok": True, "items": []})
+
     def test_view_shape(self):
         v = desk.view({"items": []}, None, 1797528912.7)
         self.assertEqual(v, {"status": {"ok": True, "items": []}, "weather": None, "now": 1797528912})

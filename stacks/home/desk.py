@@ -21,7 +21,7 @@ def token_ok(header, token):
 
 
 def status(items):
-    out = [{"title": i["title"], "level": i["level"]} for i in items]
+    out = [{"title": i["title"], "level": i["level"]} for i in items if not i.get("resolved")]   # resolved ones stay listed 24 h for the admin page
     out.sort(key=lambda i: RANK.get(i["level"], 1))
     return {"ok": not out, "items": out}
 
