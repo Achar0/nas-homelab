@@ -101,3 +101,19 @@ class Fresh(unittest.TestCase):
         self.assertIsNone(weather.fresh({"fetched": 0}, 3 * 3600 + 1))
         self.assertIsNotNone(weather.fresh({"fetched": 0}, 3 * 3600))
         self.assertIsNone(weather.fresh(None, 0))
+
+
+class Italian(unittest.TestCase):
+    def test_italian_copy_everywhere(self):
+        for entry in list(weather.CODES.values()) + [weather.UNKNOWN_CODE, weather.ICE, weather.RAIN, weather.COLD, weather.SUN]:
+            self.assertEqual(len(entry), 4)
+            self.assertTrue(isinstance(entry[3], str) and entry[3])
+
+    def test_tip_italian(self):
+        self.assertEqual(tip(rain_at={9: 50})["it"], "Porta l'ombrello")
+        self.assertEqual(tip(code_at={9: 45}, rain_at={10: 80})["it"], "Esci prima, strade scivolose · Porta l'ombrello")
+        self.assertEqual(tip()["it"], "Bella giornata, niente di speciale")
+
+    def test_now_italian(self):
+        self.assertEqual(weather.build(raw(current_code=61), MORNING, 0)["now"]["it"], "Pioggia debole")
+        self.assertEqual(weather.build(raw(current_code=999), MORNING, 0)["now"]["it"], "Meteo")
