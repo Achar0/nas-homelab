@@ -1,6 +1,6 @@
 """Milan weather and the what-to-bring tip for the TV page (pure, no I/O).
 
-All Chinese and English text is fixed here: nothing is machine-translated.
+All Chinese, English and Italian text is fixed here: nothing is machine-translated.
 """
 from datetime import datetime, timedelta
 
@@ -23,26 +23,26 @@ FOG_CODES = {45, 48}
 FREEZING_CODES = {56, 57, 66, 67}
 SUNNY_CODES = {0, 1}
 
-# WMO weather code -> (icon, Chinese, English)
+# WMO weather code -> (icon, Chinese, English, Italian)
 CODES = {
-    0: ("☀️", "晴", "Clear"), 1: ("🌤", "晴间多云", "Mostly clear"), 2: ("⛅", "多云", "Partly cloudy"),
-    3: ("☁️", "阴", "Overcast"), 45: ("🌫", "雾", "Fog"), 48: ("🌫", "雾凇", "Freezing fog"),
-    51: ("🌦", "毛毛雨", "Light drizzle"), 53: ("🌦", "毛毛雨", "Drizzle"), 55: ("🌧", "毛毛雨", "Heavy drizzle"),
-    56: ("🌧", "冻毛毛雨", "Freezing drizzle"), 57: ("🌧", "冻毛毛雨", "Freezing drizzle"),
-    61: ("🌦", "小雨", "Light rain"), 63: ("🌧", "中雨", "Rain"), 65: ("🌧", "大雨", "Heavy rain"),
-    66: ("🌧", "冻雨", "Freezing rain"), 67: ("🌧", "冻雨", "Freezing rain"),
-    71: ("🌨", "小雪", "Light snow"), 73: ("🌨", "中雪", "Snow"), 75: ("❄️", "大雪", "Heavy snow"), 77: ("🌨", "雪粒", "Snow grains"),
-    80: ("🌦", "阵雨", "Showers"), 81: ("🌧", "阵雨", "Showers"), 82: ("🌧", "强阵雨", "Heavy showers"),
-    85: ("🌨", "阵雪", "Snow showers"), 86: ("❄️", "强阵雪", "Heavy snow showers"),
-    95: ("⛈", "雷雨", "Thunderstorm"), 96: ("⛈", "雷雨伴冰雹", "Thunderstorm, hail"), 99: ("⛈", "雷雨伴冰雹", "Thunderstorm, hail"),
+    0: ("☀️", "晴", "Clear", "Sereno"), 1: ("🌤", "晴间多云", "Mostly clear", "Quasi sereno"), 2: ("⛅", "多云", "Partly cloudy", "Parzialmente nuvoloso"),
+    3: ("☁️", "阴", "Overcast", "Coperto"), 45: ("🌫", "雾", "Fog", "Nebbia"), 48: ("🌫", "雾凇", "Freezing fog", "Nebbia gelata"),
+    51: ("🌦", "毛毛雨", "Light drizzle", "Pioviggine debole"), 53: ("🌦", "毛毛雨", "Drizzle", "Pioviggine"), 55: ("🌧", "毛毛雨", "Heavy drizzle", "Pioviggine intensa"),
+    56: ("🌧", "冻毛毛雨", "Freezing drizzle", "Pioviggine gelata"), 57: ("🌧", "冻毛毛雨", "Freezing drizzle", "Pioviggine gelata"),
+    61: ("🌦", "小雨", "Light rain", "Pioggia debole"), 63: ("🌧", "中雨", "Rain", "Pioggia"), 65: ("🌧", "大雨", "Heavy rain", "Pioggia forte"),
+    66: ("🌧", "冻雨", "Freezing rain", "Pioggia gelata"), 67: ("🌧", "冻雨", "Freezing rain", "Pioggia gelata"),
+    71: ("🌨", "小雪", "Light snow", "Neve debole"), 73: ("🌨", "中雪", "Snow", "Neve"), 75: ("❄️", "大雪", "Heavy snow", "Neve forte"), 77: ("🌨", "雪粒", "Snow grains", "Granelli di neve"),
+    80: ("🌦", "阵雨", "Showers", "Rovesci"), 81: ("🌧", "阵雨", "Showers", "Rovesci"), 82: ("🌧", "强阵雨", "Heavy showers", "Rovesci forti"),
+    85: ("🌨", "阵雪", "Snow showers", "Rovesci di neve"), 86: ("❄️", "强阵雪", "Heavy snow showers", "Forti rovesci di neve"),
+    95: ("⛈", "雷雨", "Thunderstorm", "Temporale"), 96: ("⛈", "雷雨伴冰雹", "Thunderstorm, hail", "Temporale con grandine"), 99: ("⛈", "雷雨伴冰雹", "Thunderstorm, hail", "Temporale con grandine"),
 }
-UNKNOWN_CODE = ("🌡", "天气", "Weather")
+UNKNOWN_CODE = ("🌡", "天气", "Weather", "Meteo")
 
-ICE = ("🚗", "路上小心，早点出门", "Leave early, drive carefully")
-RAIN = ("☂️", "记得带伞", "Bring an umbrella")
-COLD = ("🧥", "穿暖和点", "Wear a warm jacket")
-SUN = ("🕶", "戴墨镜，涂防晒", "Sunglasses and sunscreen")
-NOTHING = {"icon": "✨", "zh": "天气不错，无需特别准备", "en": "Nice day, nothing special to bring"}
+ICE = ("🚗", "路上小心，早点出门", "Leave early, drive carefully", "Esci prima, strade scivolose")
+RAIN = ("☂️", "记得带伞", "Bring an umbrella", "Porta l'ombrello")
+COLD = ("🧥", "穿暖和点", "Wear a warm jacket", "Metti una giacca pesante")
+SUN = ("🕶", "戴墨镜，涂防晒", "Sunglasses and sunscreen", "Occhiali da sole e crema")
+NOTHING = {"icon": "✨", "zh": "天气不错，无需特别准备", "en": "Nice day, nothing special to bring", "it": "Bella giornata, niente di speciale"}
 
 
 def _hours(raw):
@@ -70,16 +70,17 @@ def _tip(hours):
     items = [text for text, hit in rules if any(hit(h) for h in hours)][:2]
     if not items:
         return NOTHING
-    return {"icon": items[0][0], "zh": "，".join(i[1] for i in items), "en": " · ".join(i[2] for i in items)}
+    return {"icon": items[0][0], "zh": "，".join(i[1] for i in items), "en": " · ".join(i[2] for i in items),
+            "it": " · ".join(i[3] for i in items)}
 
 
 def build(raw, now, fetched):
     """Open-Meteo's answer -> what the TV page shows. `now` is naive local time (Europe/Rome)."""
     hours = _hours(raw)
     cur = raw["current"]
-    icon, zh, en = CODES.get(cur["weather_code"], UNKNOWN_CODE)
+    icon, zh, en, it = CODES.get(cur["weather_code"], UNKNOWN_CODE)
     points = [h for h in hours if h["t"] > now and h["t"].hour % 3 == 0][:4]
-    return {"now": {"temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]), "icon": icon, "zh": zh, "en": en},
+    return {"now": {"temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]), "icon": icon, "zh": zh, "en": en, "it": it},
             "hours": [{"label": f"{h['t'].hour:02d}", "temp": round(h["temp"]), "icon": CODES.get(h["code"], UNKNOWN_CODE)[0]} for h in points],
             "tip": _tip(_window(hours, now)), "fetched": fetched}
 
