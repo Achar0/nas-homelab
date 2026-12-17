@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.getValue
@@ -68,6 +69,8 @@ class MainActivity : ComponentActivity() {
     lifecycleScope.launch { pollLoop() }
 
     setContent {
+      // Back closes Settings; on the display it does nothing, so a stray swipe can't leave it
+      BackHandler { if (settings) settings = false }
       if (settings) {
         SettingsScreen(prefs) { settings = false; lifecycleScope.launch { poll() } }
       } else {
@@ -81,6 +84,9 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
+    // The 06:00 alarm resumes this same instance (singleTask), so re-arm tomorrow's here. Not in the
+    // minute tick: at 06:00:00 it could replace today's alarm before it fires.
+    Wake.nextMorning(this)
     fullscreen()
     tick()
   }

@@ -5,13 +5,15 @@ import android.os.BatteryManager
 
 data class Battery(val level: Int, val charging: Boolean)
 
-fun Intent.toBattery(): Battery {
-  val level = getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-  val scale = getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-  val status = getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-  val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-  return Battery(level * 100 / scale, charging)
-}
+/** "Charging" = on the charger. The charge status can pause (heat, an 80 % hold) while still plugged in,
+ *  and that must not count as unplugging: Home would re-arm and push "Stacca" again. */
+fun batteryOf(level: Int, scale: Int, plugged: Int) = Battery(level * 100 / scale.coerceAtLeast(1), plugged != 0)
+
+fun Intent.toBattery(): Battery = batteryOf(
+  getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+  getIntExtra(BatteryManager.EXTRA_SCALE, 100),
+  getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
+)
 
 const val REPORT_EVERY_MS = 15 * 60_000L
 

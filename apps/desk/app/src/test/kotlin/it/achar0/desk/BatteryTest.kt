@@ -20,4 +20,10 @@ class BatteryTest {
     assertFalse(shouldReport(Battery(50, false), Battery(49, false), 0, 14 * min))
     assertTrue(shouldReport(Battery(50, false), Battery(49, false), 0, 15 * min))
   }
+
+  @Test fun charging_means_plugged_in_even_when_the_phone_pauses_charging() {
+    assertTrue(batteryOf(level = 80, scale = 100, plugged = 2).charging)    // USB, status may be NOT_CHARGING
+    assertFalse(batteryOf(level = 80, scale = 100, plugged = 0).charging)
+    assertTrue(batteryOf(level = 40, scale = 50, plugged = 1).level == 80)
+  }
 }
