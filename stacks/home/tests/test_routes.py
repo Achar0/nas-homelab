@@ -632,6 +632,76 @@ class Account(Base):
         self.assertTrue(auth.login_ok(PW))
 
 
+TOKEN = "t" * 32
+BEARER = {"Authorization": "Bearer " + TOKEN}
+
+
+class Desk(Base):
+    """The desk display's two endpoints: bearer token only, off when DESK_TOKEN is unset."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["DESK_TOKEN"] = TOKEN
+        self.notes = []
+        real_note, real_now, real_save = server.send_note, server.local_now, server.save_state
+        server.send_note = lambda title, detail: self.notes.append(title)
+        server.local_now = lambda: server.datetime(2026, 12, 18, 14, 0)
+        server.save_state = lambda: None
+        server.STATE.pop("desk", None)
+        self.addCleanup(setattr, server, "send_note", real_note)
+        self.addCleanup(setattr, server, "local_now", real_now)
+        self.addCleanup(setattr, server, "save_state", real_save)
+        self.addCleanup(os.environ.pop, "DESK_TOKEN", None)
+
+    def battery(self, body, headers=BEARER):
+        return self.call("/api/desk/battery", "POST", body=json.dumps(body), headers=headers)[0]
+
+    def test_off_without_token_env(self):
+        os.environ["DESK_TOKEN"] = ""
+        self.assertEqual(self.call("/api/desk", headers=BEARER)[0], 404)
+        self.assertEqual(self.battery({"level": 50, "charging": False}), 404)
+
+    def test_wrong_or_missing_token(self):
+        self.assertEqual(self.call("/api/desk")[0], 401)
+        self.assertEqual(self.call("/api/desk", headers={"Authorization": "Bearer x"})[0], 401)
+        self.assertEqual(self.call("/api/desk", cookie=self.cookie())[0], 401)   # the admin cookie gives no access here
+        self.assertEqual(self.battery({"level": 50, "charging": False}, headers={}), 401)
+
+    def test_get_shape(self):
+        status, _, data = self.call("/api/desk", headers=BEARER)
+        self.assertEqual(status, 200)
+        body = json.loads(data)
+        self.assertEqual(set(body), {"status", "weather", "now"})
+        self.assertIsInstance(body["status"]["ok"], bool)
+
+    def test_post_battery(self):
+        self.assertEqual(self.battery({"level": 25, "charging": False}), 204)
+        self.assertEqual(self.notes, ["Carica lo schermo (25 %)"])
+        self.assertEqual(self.battery({"level": "x", "charging": False}), 400)
+        self.assertEqual(self.battery({"level": 101, "charging": False}), 400)
+        self.assertEqual(self.battery({"level": 50, "charging": "yes"}), 400)
+        self.assertEqual(self.notes, ["Carica lo schermo (25 %)"])
+
+    def test_night_reminder_goes_out_at_six_from_the_loop(self):
+        server.local_now = lambda: server.datetime(2026, 12, 18, 23, 30)
+        self.assertEqual(self.battery({"level": 80, "charging": True}), 204)
+        self.assertEqual(self.notes, [])
+        server.local_now = lambda: server.datetime(2026, 12, 19, 6, 0)
+        empty = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "ab_missing": None, "containers": None}
+        real_scan = server.scan_containers
+        server.scan_containers = lambda c: None
+        self.addCleanup(setattr, server, "scan_containers", real_scan)
+        server.attention_tick(gather=lambda now: (dict(empty), []))
+        self.assertEqual(self.notes, ["Stacca il caricatore (80 %)"])
+
+    def test_push_switch_off_silences_reminders(self):
+        real = server.alert_rules
+        server.alert_rules = lambda: {**real(), "push": False}
+        self.addCleanup(setattr, server, "alert_rules", real)
+        self.assertEqual(self.battery({"level": 25, "charging": False}), 204)
+        self.assertEqual(self.notes, [])
+
+
 class NotConfigured(unittest.TestCase):
     """Missing settings: login refused, locked routes stay locked, guests unaffected."""
 

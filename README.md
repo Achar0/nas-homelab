@@ -135,6 +135,7 @@ All stacks live in `/volume1/docker/<stack>/` on the NAS and in [`stacks/`](stac
 | Caddy | `https://<nas-name>.<tailnet>.ts.net` on :3443 (Home), :8843 (Mission Control), :8793 (Netwatch), :9943 (UGOS) | `caddy` | HTTPS in front of the admin pages and UGOS, with a certificate from Tailscale |
 | Home | `https://<nas-name>.<tailnet>.ts.net:3443` (guest and admin pages; :3001 redirects there, only the TV page, public news and `/iptv.m3u` stay on http://192.168.1.14:3001) | `home` | Public summary for family and guests, the TV idle page at `/tv` and the clean IPTV playlist at `/iptv.m3u`; the owner's page at `/admin/` (attention with urgent takeover + push, news, arrivals, IPTV lists, dock) needs the admin login (own code, passkeys or password) |
 | Homepage (retired) | — | `homepage` | Old gethomepage dashboard; only its docker proxy (`dockerproxy-2375`) still runs |
+| Desk display | `https://<nas-name>.<tailnet>.ts.net:3443/api/desk` (bearer token) | `home` + app in [`apps/desk`](apps/desk/) | Android app on the spare phone next to the desk: today's plan, weather, NAS status, battery reminders via ntfy |
 | qBittorrent | http://192.168.1.14:8888 | UGREEN app (`@appstore`) | Downloads and seeding |
 | AutoBangumi | http://192.168.1.14:7892 | `autobangumi` | Anime RSS (Mikan) → qBittorrent, renames for the Theater |
 | Speedtest Tracker | http://192.168.1.14:8765 | `speedtest-tracker` | Internet speed test every 6 h, 1 year of history |
@@ -307,6 +308,14 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 - **Previews:** `?demo=urgent` shows the takeover and `?demo=many` shows four sample alert cards, without storing or pushing anything. Headless screenshots also need `?static`.
 - **Push limits:** one push per incident, the same problem at most once an hour, at most 10 urgent pushes an hour. An attack must still be live on polls ≥ 3 min apart to escalate (a single sighting never takes over).
 - **Tests:** `python3 -m unittest discover -s tests` in `stacks/home`, and `node --test lib.test.mjs` in `static/`.
+
+**Desk display.** An Android app (own code, [`apps/desk`](apps/desk/)) on the spare Xiaomi phone, standing sideways next to the desk. Design: [`docs/superpowers/specs/2026-12-17-desk-display-design.md`](docs/superpowers/specs/2026-12-17-desk-display-design.md).
+
+- **Endpoints** (both need `Authorization: Bearer <DESK_TOKEN>`; with `DESK_TOKEN` empty in `home/.env` they answer 404, a wrong token gets 401, the admin cookie gives no access):
+  - `GET /api/desk` → `{status: {ok, items: [{title, level}]}, weather, now}`: attention titles (urgent first) and the TV weather (with Italian copy).
+  - `POST /api/desk/battery` `{level, charging}` → 204. Normal-priority ntfy reminders: "Carica lo schermo" at ≤ 25 % on battery, "Stacca il caricatore" at ≥ 80 % while charging. One per plug/unplug cycle; 23:00–06:00 they are held and sent at 06:00 if still true. The push switch in Settings silences them too. State in `data/state.json` under `desk`.
+- **Logic:** [`desk.py`](stacks/home/desk.py) (pure), tests in `tests/test_desk.py` and `tests/test_routes.py` (`Desk`).
+- **Token:** generated on the NAS (`echo "DESK_TOKEN=$(openssl rand -hex 32)" >> .env`), never printed or committed; typed once into the app's settings.
 
 **Old Homepage.** Its config stays in [`stacks/homepage`](stacks/homepage/). The service is behind the compose profile `old`, so `docker compose up -d` in that folder starts only the `dockerproxy` that Home and Mission Control use. To bring it back: `docker stop home && docker compose --profile old up -d homepage`.
 
@@ -486,6 +495,10 @@ Known limits of HTTPS:
 The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/issues)**: planned features, operations (off-site backup, checks after app updates), wishlist items and the small fixes deferred from code reviews.
 
 ## 12. Changelog
+
+**2026-12-17**
+
+- **Desk display** (Home side): `GET /api/desk` and `POST /api/desk/battery` behind a bearer token, charge/unplug reminders via ntfy with quiet hours, Italian weather copy. The app itself lives in `apps/desk`. New test `tests/test_dockerfile.py`: every module must be in the Dockerfile's `COPY` (leaving `desk.py` out took Home down for ~2 minutes during this deploy).
 
 **2026-11-16**
 

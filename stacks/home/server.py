@@ -26,6 +26,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import arrivals
 import attention
+import desk
 import auth
 import discovery
 import feeds
@@ -234,6 +235,25 @@ def send_push(title, detail):
         log("push failed:", e)
 
 
+def send_note(title, detail):
+    """A normal-priority ntfy message (desk display reminders), unlike the URGENT attention pushes."""
+    if not NTFY_URL:
+        return
+    req = urllib.request.Request(NTFY_URL, data=detail.encode(), method="POST",
+                                 headers={"Title": title, "Priority": "default", "Tags": "battery"})
+    try:
+        urllib.request.urlopen(req, timeout=10).read()
+    except OSError as e:
+        log("note failed:", e)
+
+
+def local_now():
+    return datetime.now()   # the container runs in Europe/Rome, like the weather window
+
+
+DESK_NOTE = "Schermo della scrivania"
+
+
 # ---------- workers ----------
 def gather_inputs(now):
     inputs, down = {"ab_missing": None, "containers": None}, []
@@ -276,6 +296,11 @@ def attention_tick(gather=gather_inputs):
     if rules["push"]:   # while off, a problem counts as already pushed: nothing is sent later
         for p in pushes:
             send_push(p["title"], p["detail"])
+    with lock:
+        held = desk.due(STATE.setdefault("desk", {}), local_now())
+    if rules["push"]:
+        for title in held:
+            send_note(title, DESK_NOTE)
 
 
 def feeds_tick():
@@ -632,6 +657,42 @@ class Handler(SimpleHTTPRequestHandler):
     def logged_in(self):
         return auth.session_ok(self.headers.get("Cookie"), time.time())
 
+    def desk_denied(self):
+        """The desk display's bearer token: 404 while DESK_TOKEN is unset, 401 when wrong. True = answered."""
+        token = E("DESK_TOKEN", "")
+        if not token:
+            self.close_connection = True   # a POST body stays unread
+            self.send_error(404)
+            return True
+        if not desk.token_ok(self.headers.get("Authorization"), token):
+            self.close_connection = True
+            self.json({"error": "token"}, 401)
+            return True
+        return False
+
+    def desk_battery(self):
+        if self.desk_denied():
+            return None
+        body = self.read_json(1024)
+        if body is None:
+            return None
+        level, charging = body.get("level"), body.get("charging")
+        if type(level) is not int or not 0 <= level <= 100 or type(charging) is not bool:
+            return self.json({"error": "bad request"}, 400)
+        with lock:
+            titles = desk.battery(STATE.setdefault("desk", {}), level, charging, local_now())
+            try:
+                save_state()
+            except OSError as e:
+                log("state not saved:", e)
+        if alert_rules()["push"]:
+            for title in titles:
+                send_note(title, DESK_NOTE)
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return None
+
     def is_admin_file(self):
         """Judged on the resolved file, so /%61dmin/ or /x/../admin/ can't slip past."""
         resolved = self.translate_path(self.path)
@@ -651,6 +712,12 @@ class Handler(SimpleHTTPRequestHandler):
         q = urllib.parse.parse_qs(qs)
         if path == "/api/passkeys":
             return self.passkey_list()
+        if path == "/api/desk":
+            if self.desk_denied():
+                return None
+            with lock:
+                data = desk.view(LATEST["attention"], weather.fresh(LATEST["weather"], time.time()), time.time())
+            return self.json(data)
         if path == "/":
             if self.logged_in():   # never back to ?next: another port just refused this cookie, it would loop
                 return self.redirect(auth.DEFAULT_NEXT)
@@ -1109,6 +1176,8 @@ class Handler(SimpleHTTPRequestHandler):
         if self.from_another_site():
             self.close_connection = True   # the body stays unread
             return self.json({"error": "wrong origin"}, 403)
+        if path == "/api/desk/battery":
+            return self.desk_battery()
         if path == "/api/login":
             return self.login()
         if path == "/api/logout":

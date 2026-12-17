@@ -11,13 +11,13 @@
 //   onFail    what the user notices when this node fails
 
 window.HOMELAB = {
-  reviewed: "2026-11-16",
+  reviewed: "2026-12-17",
   repo: "https://github.com/Achar0/nas-homelab",
 
   // Sections, by grid columns/rows. Each is drawn as its own panel; part: "nas" sits under the NAS title.
   groups: [
     { id: "outside", label: "Outside", c0: 0, c1: 0, r0: 0, r1: 2 },
-    { id: "lan", label: "Home network", c0: 1, c1: 1, r0: 1, r1: 3 },
+    { id: "lan", label: "Home network", c0: 1, c1: 1, r0: 1, r1: 4 },
     { id: "edge", label: "Edge", c0: 2, c1: 2, r0: 0, r1: 2, part: "nas" },
     { id: "apps", label: "Own apps", c0: 3, c1: 3, r0: 0, r1: 3, part: "nas" },
     { id: "media", label: "Media", c0: 4, c1: 4, r0: 0, r1: 2, part: "nas" },
@@ -63,6 +63,13 @@ window.HOMELAB = {
       facts: { "Idle page": "http://192.168.1.14:3001/tv", "Playlist": "/iptv.m3u" },
       notes: ["Stays on plain HTTP on purpose: /tv, /api/public/tv, /api/news and /iptv.m3u are the only GET paths :3001 still serves."],
       onFail: "Only the TV is affected.",
+    },
+    {
+      id: "desk", label: "Desk display", sub: "spare phone · app", icon: "phone", col: 1, row: 4,
+      needs: ["router"], soft: ["caddy", "home"],
+      facts: { "Shows": "today's plan, weather, NAS status, battery", "Calendar": "read on the phone, never sent to the NAS", "Talks to": "Home /api/desk over HTTPS, bearer token" },
+      notes: ["Reports its battery to Home, which sends ntfy reminders to plug in (≤ 25 %) and unplug (≥ 80 %)."],
+      onFail: "Only the desk display is affected; with Home unreachable it says so and keeps the plan.",
     },
 
     // Edge
@@ -240,6 +247,9 @@ window.HOMELAB = {
 
     { a: "clients", b: "adguard", type: "dns", label: "DNS :53" },
     { a: "tv", b: "adguard", type: "dns" },
+    { a: "router", b: "desk", type: "lan", label: "Wi-Fi", quiet: true },
+    { a: "desk", b: "adguard", type: "dns", quiet: true },
+    { a: "desk", b: "caddy", type: "https", label: "/api/desk", quiet: true },
     { a: "adguard", b: "internet", type: "dns", quiet: true, label: "upstream" },
 
     { a: "clients", b: "caddy", type: "https", label: "HTTPS" },
