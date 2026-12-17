@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
   private var reportedAt = 0L
 
   private val batteryReceiver = object : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent) = onBattery(intent.toBattery())
+    override fun onReceive(ctx: Context, intent: Intent) { intent.toBattery()?.let(::onBattery) }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,7 +126,10 @@ class MainActivity : ComponentActivity() {
     now = ZonedDateTime.now()
     val ms = now.toInstant().toEpochMilli()
     val day = 24 * 3600_000L
-    plan = calendar.blocks(ms - day, ms + 2 * day)?.let { plan(it, ms, ZoneId.systemDefault()) }
+    lifecycleScope.launch {   // the calendar provider is a disk query: keep it off the main thread
+      val blocks = withContext(Dispatchers.IO) { calendar.blocks(ms - day, ms + 2 * day) }
+      plan = blocks?.let { plan(it, ms, ZoneId.systemDefault()) }
+    }
     drift = Random.nextFloat() * 2 * DRIFT_DP - DRIFT_DP to Random.nextFloat() * 2 * DRIFT_DP - DRIFT_DP
     if (isAwake(now.toLocalTime())) {
       window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -153,7 +156,7 @@ class MainActivity : ComponentActivity() {
     when (val r = withContext(Dispatchers.IO) { DeskApi(prefs).get() }) {
       is Fetch.Ok -> { desk = r.desk; failures = 0; badToken = false }
       Fetch.BadToken -> badToken = true
-      Fetch.Unreachable -> { failures += 1; badToken = false }
+      is Fetch.Failed, Fetch.Unreachable -> { failures += 1; badToken = false }
     }
   }
 

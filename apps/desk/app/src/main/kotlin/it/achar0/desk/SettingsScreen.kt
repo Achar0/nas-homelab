@@ -28,7 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Home's address and token. Opened on first run and by a long press on the display. */
+/** Home's address and token. Opened on first run and by a two-finger hold on the display. */
 @Composable
 fun SettingsScreen(prefs: Prefs, onDone: () -> Unit) {
   var url by remember { mutableStateOf(prefs.url) }
@@ -50,12 +50,13 @@ fun SettingsScreen(prefs: Prefs, onDone: () -> Unit) {
       visualTransformation = PasswordVisualTransformation(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+      // Prova tests what is typed, without saving it: Chiudi still discards it
       Button({
-        prefs.url = url; prefs.token = token
         scope.launch {
-          result = when (withContext(Dispatchers.IO) { DeskApi(prefs).get() }) {
+          result = when (val r = withContext(Dispatchers.IO) { DeskApi(url, token).get() }) {
             is Fetch.Ok -> "Ok"
             Fetch.BadToken -> "Token sbagliato"
+            is Fetch.Failed -> if (r.code == 404) "404: desk spento su Home o indirizzo sbagliato" else "Errore HTTP ${r.code}"
             Fetch.Unreachable -> "Non raggiungibile"
           }
         }

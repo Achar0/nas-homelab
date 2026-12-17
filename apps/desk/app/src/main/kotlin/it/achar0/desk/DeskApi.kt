@@ -1,6 +1,5 @@
 package it.achar0.desk
 
-import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
@@ -26,21 +25,27 @@ fun parseDesk(json: String): Desk {
 sealed interface Fetch {
   data class Ok(val desk: Desk) : Fetch
   data object BadToken : Fetch
+  /** Home answered something else: 404 = desk off (DESK_TOKEN empty) or a wrong address. */
+  data class Failed(val code: Int) : Fetch
   data object Unreachable : Fetch
 }
 
-/** Home over HTTPS with the bearer token. Blocking: call it off the main thread. */
-class DeskApi(private val prefs: Prefs) {
+/** HTTP status → what the screen shows. `body` is read only on 200. */
+fun fetchOf(code: Int, body: () -> String): Fetch = when (code) {
+  200 -> try { Fetch.Ok(parseDesk(body())) } catch (e: org.json.JSONException) { Fetch.Unreachable }
+  401 -> Fetch.BadToken
+  else -> Fetch.Failed(code)
+}
+
+/** Home over HTTPS with the bearer token. Blocking: call it off the main thread.
+ *  Never throws: a bad address (not http, malformed) counts as unreachable. */
+class DeskApi(private val url: String, private val token: String) {
+  constructor(prefs: Prefs) : this(prefs.url, prefs.token)
+
   fun get(): Fetch = try {
     val c = open("/api/desk", "GET")
-    try {
-      when (c.responseCode) {
-        200 -> Fetch.Ok(parseDesk(c.inputStream.bufferedReader().readText()))
-        401 -> Fetch.BadToken
-        else -> Fetch.Unreachable
-      }
-    } finally { c.disconnect() }
-  } catch (e: IOException) { Fetch.Unreachable } catch (e: org.json.JSONException) { Fetch.Unreachable }
+    try { fetchOf(c.responseCode) { c.inputStream.bufferedReader().readText() } } finally { c.disconnect() }
+  } catch (e: Exception) { Fetch.Unreachable }
 
   fun postBattery(level: Int, charging: Boolean): Boolean = try {
     val c = open("/api/desk/battery", "POST")
@@ -50,14 +55,14 @@ class DeskApi(private val prefs: Prefs) {
       c.outputStream.use { it.write("""{"level":$level,"charging":$charging}""".toByteArray()) }
       c.responseCode == 204
     } finally { c.disconnect() }
-  } catch (e: IOException) { false }
+  } catch (e: Exception) { false }
 
   private fun open(path: String, method: String): HttpURLConnection {
-    val c = URL(prefs.url.trimEnd('/') + path).openConnection() as HttpURLConnection
+    val c = URL(url.trimEnd('/') + path).openConnection() as HttpURLConnection
     c.requestMethod = method
     c.connectTimeout = 10_000
     c.readTimeout = 10_000
-    c.setRequestProperty("Authorization", "Bearer " + prefs.token)
+    c.setRequestProperty("Authorization", "Bearer " + token)
     return c
   }
 }

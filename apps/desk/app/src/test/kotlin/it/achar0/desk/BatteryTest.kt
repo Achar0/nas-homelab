@@ -1,5 +1,6 @@
 package it.achar0.desk
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,8 +23,10 @@ class BatteryTest {
   }
 
   @Test fun charging_means_plugged_in_even_when_the_phone_pauses_charging() {
-    assertTrue(batteryOf(level = 80, scale = 100, plugged = 2).charging)    // USB, status may be NOT_CHARGING
-    assertFalse(batteryOf(level = 80, scale = 100, plugged = 0).charging)
-    assertTrue(batteryOf(level = 40, scale = 50, plugged = 1).level == 80)
+    assertTrue(batteryOf(level = 80, scale = 100, plugged = 2)!!.charging)    // USB, status may be NOT_CHARGING
+    assertFalse(batteryOf(level = 80, scale = 100, plugged = 0)!!.charging)
+    assertTrue(batteryOf(level = 40, scale = 50, plugged = 1)!!.level == 80)
   }
+
+  @Test fun missing_level_is_no_reading() = assertEquals(null, batteryOf(level = -1, scale = 100, plugged = 0))
 }

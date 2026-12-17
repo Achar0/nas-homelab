@@ -82,4 +82,13 @@ class PlanningTest {
   @Test fun empty() {
     assertEquals(Plan(emptyList(), null, emptyList(), true), plan(emptyList(), ms(18, 9, 0), zone))
   }
+
+  @Test fun multi_day_timed_event_sits_with_all_day() {
+    // a trip from yesterday 10:00 to tomorrow 18:00 must not stay "ORA" all day
+    val trip = Block("Trip", ms(17, 10), ms(19, 18), 0, false)
+    val p = plan(listOf(trip, block("Systems", 18, 14, 0, 16, 0)), ms(18, 9, 0), zone)
+    assertEquals(null, p.current)
+    assertEquals(listOf("Trip"), p.allDay.map { it.title })
+    assertEquals(listOf("Systems"), p.next.map { it.title })
+  }
 }

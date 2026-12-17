@@ -7,9 +7,11 @@ data class Battery(val level: Int, val charging: Boolean)
 
 /** "Charging" = on the charger. The charge status can pause (heat, an 80 % hold) while still plugged in,
  *  and that must not count as unplugging: Home would re-arm and push "Stacca" again. */
-fun batteryOf(level: Int, scale: Int, plugged: Int) = Battery(level * 100 / scale.coerceAtLeast(1), plugged != 0)
+fun batteryOf(level: Int, scale: Int, plugged: Int): Battery? =
+  if (level < 0 || scale <= 0) null   // the broadcast had no level: no reading, rather than "-1 %"
+  else Battery(level * 100 / scale, plugged != 0)
 
-fun Intent.toBattery(): Battery = batteryOf(
+fun Intent.toBattery(): Battery? = batteryOf(
   getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
   getIntExtra(BatteryManager.EXTRA_SCALE, 100),
   getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),

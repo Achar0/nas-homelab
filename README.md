@@ -503,7 +503,7 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 **2026-12-17**
 
 - **Desk display** (Home side): `GET /api/desk` and `POST /api/desk/battery` behind a bearer token, charge/unplug reminders via ntfy with quiet hours, Italian weather copy. App in `apps/desk` (Kotlin + Compose): landscape desk display with today's plan from the phone's calendar, weather, NAS status and battery; starts on boot, screen on 06:00–23:00. New test `tests/test_dockerfile.py`: every module must be in the Dockerfile's `COPY` (leaving `desk.py` out took Home down for ~2 minutes during this deploy).
-- **Desk display restyle:** long titles, weather tip and NAS line wrap to two lines instead of being cut; plan column wider (1.6 : 1), clock 88 sp; two next blocks while one is running; Settings now need a two-finger 2 s hold (a one-finger long press opened them by accident).
+- **Desk display restyle:** long titles, weather tip and NAS line wrap to two lines instead of being cut; plan column wider (1.6 : 1), clock 88 sp; two next blocks while one is running; Settings now need a two-finger 2 s hold (a one-finger long press opened them by accident). Review leftovers: timed events of 24 h or more sit with the all-day line instead of staying "ORA"; a non-http address no longer crashes the poll; "Prova" tests what is typed without saving it and shows the HTTP code; the calendar is read off the main thread; a battery broadcast without a level is ignored.
 
 **2026-11-16**
 

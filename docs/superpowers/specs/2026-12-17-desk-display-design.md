@@ -172,7 +172,7 @@ translated). The app shows the Italian tip.
   └──────────────────────────────────────────────────────────────┘
   ```
   Orientation locked to landscape (either side).
-  Everything drifts by up to 6 px once a minute.
+  Everything drifts by up to 6 dp once a minute (dp, so it is the same distance on any screen density).
 
 ### Where things live
 
