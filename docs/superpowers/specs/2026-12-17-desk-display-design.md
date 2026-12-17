@@ -176,7 +176,7 @@ translated). The app shows the Italian tip.
 
 ### Where things live
 
-- App: `apps/desk/` in the nas-homelab repo (Gradle project with wrapper), built locally,
+- App: `apps/desk/` in the nas-homelab repo (moved on 2026-12-17 to its own repo, Achar0/nas-homelab-desk) (Gradle project with wrapper), built locally,
   installed with `adb install`. Debug signing is fine (single phone, no store).
 - Home changes: `server.py` (routes, `DESK_TOKEN`), a new `desk.py` (pure: response shape and
   battery state machine), `weather.py` (Italian copy), tests in `stacks/home/tests`.

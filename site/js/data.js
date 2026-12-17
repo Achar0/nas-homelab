@@ -67,7 +67,7 @@ window.HOMELAB = {
     {
       id: "desk", label: "Desk display", sub: "spare phone · app", icon: "phone", col: 1, row: 4,
       needs: ["router"], soft: ["caddy", "home"],
-      facts: { "Shows": "today's plan, weather, NAS status, battery", "Calendar": "read on the phone, never sent to the NAS", "Talks to": "Home /api/desk over HTTPS, bearer token" },
+      facts: { "Shows": "today's plan, weather, NAS status, battery", "Calendar": "read on the phone, never sent to the NAS", "Talks to": "Home /api/desk over HTTPS, bearer token", "Code": "Achar0/nas-homelab-desk" },
       notes: ["Reports its battery to Home, which sends ntfy reminders to plug in (≤ 25 %) and unplug (≥ 80 %)."],
       onFail: "Only the desk display is affected; with Home unreachable it says so and keeps the plan.",
     },
