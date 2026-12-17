@@ -111,7 +111,7 @@ window.HOMELAB = {
       needs: ["nas", "volume"], soft: ["proxy", "glances", "netwatch", "speedtest", "qbit"],
       facts: { "Guest": "status, news, downloads", "Admin": "/admin/ · passkeys or password", "TV": "/tv · /iptv.m3u" },
       notes: ["Owner's page: attention cards with urgent takeover + ntfy push, news, arrivals, IPTV lists, dock."],
-      onFail: "Guests and the TV idle page go blank. Uptime Kuma's Homepage monitor fires.",
+      onFail: "Guests and the TV idle page go blank. Uptime Kuma's Home monitor fires.",
     },
     {
       id: "netwatch", label: "Netwatch", sub: ":8790 → :8793", icon: "radar", col: 3, row: 1,
