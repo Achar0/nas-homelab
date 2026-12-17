@@ -197,3 +197,15 @@ translated). The app shows the Italian tip.
 - How the 06:00 wake is scheduled (exact alarm vs. WorkManager) as long as it works on HyperOS.
 - Whether the poll and battery report share one request.
 - Gradle/AGP/Kotlin versions.
+
+## Restyle (2026-12-17, approved)
+
+Seen on the phone: long titles and the weather tip were cut with "…", so the owner couldn't read
+them. Readable size from the chair was fine. Changes:
+
+- Titles (current block, next blocks, all-day line), the weather tip and the NAS line wrap to at
+  most **2 lines**; only text longer than that is ellipsized at the end of line 2.
+- Columns 1.6 : 1 (was 1.35 : 1); clock 88 sp (was 108).
+- Next blocks: **2** when a block is in progress, **3** otherwise (two-line titles don't fit more).
+- Settings open with a **two-finger press held for 2 s** (a slow swipe used to trigger the
+  one-finger long press by mistake).
