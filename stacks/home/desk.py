@@ -67,3 +67,56 @@ def due(state, local):
            if last and _holds(k, last["level"], last["charging"])]
     state["held"] = []
     return out
+
+
+# ---- GET /api/desk/details: the detail screens (weather, NAS, network, devices) ----
+
+def lan(arp_text, clients):
+    """Devices the NAS talked to lately (its ARP table on eth0; every device uses AdGuard on the NAS for DNS,
+    so this is close to "online now"). Names: a persistent AdGuard client (by IP or MAC), then an automatic
+    one (rDNS/DHCP), else the IP."""
+    clients = clients or {}
+    named = {}
+    for c in clients.get("clients") or []:
+        for i in c.get("ids") or []:
+            named.setdefault(i.lower(), c.get("name") or "")
+    auto = {c.get("ip"): c.get("name") for c in clients.get("auto_clients") or [] if c.get("name")}
+    out = []
+    for line in arp_text.splitlines()[1:]:
+        f = line.split()
+        if len(f) < 6 or f[2] != "0x2" or f[5] != "eth0":
+            continue
+        ip, mac = f[0], f[3].lower()
+        out.append({"name": named.get(ip) or named.get(mac) or auto.get(ip) or ip, "ip": ip})
+    return sorted(out, key=lambda d: d["name"].lower())
+
+
+def tailscale(online, seen):
+    """Tailnet devices from Mission Control's metrics: online first, then the most recently seen."""
+    out = [{"name": n, "online": bool(v), "seen": int(seen[n]) if n in seen else None} for n, v in online.items()]
+    return sorted(out, key=lambda d: (not d["online"], -(d["seen"] or 0), d["name"]))
+
+
+def storage(prom):
+    if not prom or prom.get("free_bytes") is None:
+        return None
+    ratio = prom.get("free_ratio")
+    smart = prom.get("smart_status") or {}
+    md = (prom.get("md_active"), prom.get("md_required"))
+    return {"free": int(prom["free_bytes"]), "size": int(prom["free_bytes"] / ratio) if ratio else None,
+            "raid": [int(md[0]), int(md[1])] if None not in md else None,
+            "smart_ok": all(v == 1 for v in smart.values()) if smart else None,
+            "temps": [round(v) for _, v in sorted((prom.get("drive_temp") or {}).items())]}
+
+
+def network(prom, live, netwatch):
+    if prom is None and live is None and netwatch is None:
+        return None
+    prom, live = prom or {}, live or {}
+    return {"down": prom.get("speed_last"), "median": prom.get("speed_median"), "ping": live.get("ping"),
+            "rx": live.get("rx"), "tx": live.get("tx"), "netwatch": netwatch}
+
+
+def details(weather, storage, network, tailscale, lan, now):
+    return {"now": int(now), "weather": weather, "storage": storage, "network": network,
+            "tailscale": tailscale, "lan": lan}

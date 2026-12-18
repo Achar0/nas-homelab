@@ -3,6 +3,7 @@
 All Chinese, English and Italian text is fixed here: nothing is machine-translated.
 """
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 URL = ("https://api.open-meteo.com/v1/forecast?latitude=45.4642&longitude=9.19"
        "&current=temperature_2m,apparent_temperature,weather_code"
@@ -83,6 +84,30 @@ def build(raw, now, fetched):
     return {"now": {"temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]), "icon": icon, "zh": zh, "en": en, "it": it},
             "hours": [{"label": f"{h['t'].hour:02d}", "temp": round(h["temp"]), "icon": CODES.get(h["code"], UNKNOWN_CODE)[0]} for h in points],
             "tip": _tip(_window(hours, now)), "fetched": fetched}
+
+
+ROME = ZoneInfo("Europe/Rome")
+DETAIL_HOURS = 12
+
+
+def details(raw, now):
+    """The desk's weather screen: the next 12 hours from the current one, then tomorrow and the day after.
+    Day icon = the 12:00 weather; rain = the highest hourly chance of the day."""
+    hours = _hours(raw)
+    start = now.replace(minute=0, second=0, microsecond=0)
+    icon = lambda code: CODES.get(code, UNKNOWN_CODE)[0]  # noqa: E731
+    out_hours = [{"t": int(h["t"].replace(tzinfo=ROME).timestamp()), "icon": icon(h["code"]), "temp": round(h["temp"]),
+                  "rain": round(h["rain"])} for h in hours if h["t"] >= start][:DETAIL_HOURS]
+    days = []
+    for n in (1, 2):
+        date = (now + timedelta(days=n)).date()
+        day = [h for h in hours if h["t"].date() == date]
+        if not day:
+            continue
+        noon = next((h for h in day if h["t"].hour == 12), day[0])
+        days.append({"date": date.isoformat(), "icon": icon(noon["code"]), "min": round(min(h["temp"] for h in day)),
+                     "max": round(max(h["temp"] for h in day)), "rain": round(max(h["rain"] for h in day))})
+    return {"hours": out_hours, "days": days}
 
 
 def fresh(w, now):
