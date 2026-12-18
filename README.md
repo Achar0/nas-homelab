@@ -311,9 +311,18 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 
 **Desk display.** An Android app (own code, its own repo: [Achar0/nas-homelab-desk](https://github.com/Achar0/nas-homelab-desk)) on the spare Xiaomi phone, standing sideways next to the desk. Design: [`docs/superpowers/specs/2026-12-17-desk-display-design.md`](docs/superpowers/specs/2026-12-17-desk-display-design.md).
 
-- **Endpoints** (both need `Authorization: Bearer <DESK_TOKEN>`; with `DESK_TOKEN` empty in `home/.env` they answer 404, a wrong token gets 401, the admin cookie gives no access):
+- **Endpoints** (all three need `Authorization: Bearer <DESK_TOKEN>`; with `DESK_TOKEN` empty in `home/.env` they answer 404, a wrong token gets 401, the admin cookie gives no access):
   - `GET /api/desk` → `{status: {ok, items: [{title, level}]}, weather, now}`: attention titles (urgent first) and the TV weather (with Italian copy).
   - `POST /api/desk/battery` `{level, charging}` → 204. Normal-priority ntfy reminders: "Carica lo schermo" at ≤ 25 % on battery, "Stacca il caricatore" at ≥ 80 % while charging. One per plug/unplug cycle; 23:00–06:00 they are held and sent at 06:00 if still true. The push switch in Settings silences them too. State in `data/state.json` under `desk`.
+  - `GET /api/desk/details` → `{now, weather, storage, network, tailscale, lan}`: the app's swipeable screens. It is fetched only while one of them is shown, and cached 15 s. Sources:
+    - weather: the hourly Open-Meteo data already fetched;
+    - storage and speedtest: the attention loop's Prometheus readings;
+    - ping and eth0 traffic: Prometheus;
+    - Tailscale: Mission Control's `mc_tailscale_*` metrics;
+    - LAN devices: the NAS's ARP table on `eth0`. Names come first from AdGuard persistent clients, then from the router's reverse DNS (`ROUTER_DNS`, default `192.168.1.1`, cached 10 min, domain dropped), otherwise the IP. To name or rename a device, add it in AdGuard → Settings → Clients by IP or MAC; this needs `ADGUARD_USER`/`ADGUARD_PASS` in `home/.env`, the same as Mission Control's, single-quoted so the file can still be sourced.
+    - AdGuard's own automatic names don't help here: AdGuard runs on Docker's bridge network, so it sees every LAN query as coming from the bridge gateway (172.17.x), not from the device.
+
+    Each section is `null` when its source fails. Device names never leave the token-protected API.
 - **Logic:** [`desk.py`](stacks/home/desk.py) (pure), tests in `tests/test_desk.py` and `tests/test_routes.py` (`Desk`).
 - **Token:** generated on the NAS (`echo "DESK_TOKEN=$(openssl rand -hex 32)" >> .env`), never printed or committed; typed once into the app's settings.
 - **App** ([nas-homelab-desk](https://github.com/Achar0/nas-homelab-desk)): Kotlin + Jetpack Compose, no third-party libraries. Landscape, black, the layout drifts ≤ 6 dp a minute (AMOLED burn-in). Left: today's calendar (read on the phone from the synced Google account, never sent to the NAS): the block in progress with a progress bar, the next two while a block runs (three otherwise), all-day events on top, tomorrow's after the last one. Right: battery, clock, weather + tip, NAS line ("NAS ✓ tutto ok", the first attention title + count, "NAS non raggiungibile" after 3 failed polls, "Token non valido" on 401). Polls Home every 60 s, reports the battery on plug changes, threshold crossings and every 15 min. Screen kept on 06:00–23:00; at 23:00 the normal timeout turns it off, at 06:00 an alarm clock brings it back. Starts after boot. Long titles, the weather tip and the NAS line wrap to two lines before "…". Holding **two fingers for 2 s** opens Settings (address, token, "Prova"); one finger does nothing, so a brush against the screen can't open them.
@@ -497,6 +506,10 @@ Known limits of HTTPS:
 The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/issues)**: planned features, operations (off-site backup, checks after app updates), wishlist items and the small fixes deferred from code reviews.
 
 ## 12. Changelog
+
+**2026-12-18**
+
+- **Desk details:** `GET /api/desk/details` for the desk app's swipeable screens (weather by the hour, NAS space, network, Tailscale and LAN devices). AdGuard is a soft dependency of Home for device names.
 
 **2026-12-17**
 

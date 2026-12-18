@@ -88,3 +88,82 @@ class Battery(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ARP = """IP address       HW type     Flags       HW address            Mask     Device
+192.0.2.10       0x1         0x2         aa:bb:cc:dd:ee:01     *        eth0
+192.0.2.11       0x1         0x2         AA:BB:CC:DD:EE:02     *        eth0
+192.0.2.12       0x1         0x2         aa:bb:cc:dd:ee:03     *        eth0
+192.0.2.13       0x1         0x0         00:00:00:00:00:00     *        eth0
+172.17.0.2       0x1         0x2         02:42:ac:11:00:02     *        docker0
+"""
+CLIENTS = {
+    "clients": [{"name": "Laptop", "ids": ["aa:bb:cc:dd:ee:02"]}, {"name": "phone", "ids": ["192.0.2.10"]}],
+    "auto_clients": [{"ip": "192.0.2.12", "name": "tv.lan", "source": "rDNS"}, {"ip": "192.0.2.10", "name": "ignored"}],
+}
+
+
+class Details(unittest.TestCase):
+    """GET /api/desk/details: the detail screens' data (pure parts)."""
+
+    def test_lan_names_persistent_then_auto_then_ip(self):
+        self.assertEqual(desk.lan(ARP, CLIENTS), [
+            {"name": "Laptop", "ip": "192.0.2.11"},   # persistent, by MAC (case-insensitive)
+            {"name": "phone", "ip": "192.0.2.10"},    # persistent, by IP, wins over the auto name
+            {"name": "tv.lan", "ip": "192.0.2.12"},   # auto client
+        ])
+
+    def test_lan_skips_incomplete_and_other_interfaces(self):
+        ips = [d["ip"] for d in desk.lan(ARP, None)]
+        self.assertNotIn("192.0.2.13", ips)
+        self.assertNotIn("172.17.0.2", ips)
+        self.assertEqual(desk.lan("IP address HW type Flags HW address Mask Device\n", None), [])
+
+    def test_lan_router_name_after_persistent_before_auto(self):
+        ptr = {"192.0.2.10": "router-name", "192.0.2.12": "Living-TV.home.lan"}
+        names = {d["ip"]: d["name"] for d in desk.lan(ARP, CLIENTS, ptr)}
+        self.assertEqual(names["192.0.2.10"], "phone")        # the owner's AdGuard name wins
+        self.assertEqual(names["192.0.2.12"], "Living-TV")    # router name, domain dropped, before AdGuard's auto name
+
+    def test_ptr_query_packet(self):
+        q = desk.ptr_query("192.0.2.10", 0x1234)
+        self.assertEqual(q[:12], bytes.fromhex("123401000001000000000000"))
+        self.assertEqual(q[12:], b"\x0210\x012\x010\x03192\x07in-addr\x04arpa\x00" + bytes.fromhex("000c0001"))
+
+    def test_ptr_answer_with_compression(self):
+        q = desk.ptr_query("192.0.2.10", 7)
+        rdata = b"\x02tv\x04home\x00"
+        answer = b"\xc0\x0c" + bytes.fromhex("000c0001") + bytes.fromhex("00000e10") + len(rdata).to_bytes(2, "big") + rdata
+        reply = bytes.fromhex("000781800001000100000000") + q[12:] + answer
+        self.assertEqual(desk.ptr_answer(reply), (7, "tv.home"))
+        self.assertEqual(desk.ptr_answer(bytes.fromhex("000781830001000000000000") + q[12:]), (7, None))   # NXDOMAIN
+        self.assertEqual(desk.ptr_answer(b"junk"), (None, None))
+
+    def test_lan_without_adguard_uses_ips(self):
+        self.assertEqual([d["name"] for d in desk.lan(ARP, None)], ["192.0.2.10", "192.0.2.11", "192.0.2.12"])
+
+    def test_tailscale_online_first_then_recent(self):
+        out = desk.tailscale({"nas": 1, "laptop": 0, "tablet": 0, "phone": 1}, {"laptop": 100.0, "tablet": 500.0})
+        self.assertEqual([(d["name"], d["online"], d["seen"]) for d in out],
+                         [("nas", True, None), ("phone", True, None), ("tablet", False, 500), ("laptop", False, 100)])
+
+    def test_storage_shape_and_none(self):
+        prom = {"free_bytes": 2e12, "free_ratio": 0.25, "md_active": 2.0, "md_required": 2.0,
+                "smart_status": {"sdb": 1.0, "sda": 1.0}, "drive_temp": {"sdb": 39.4, "sda": 38.0}}
+        self.assertEqual(desk.storage(prom), {"free": 2000000000000, "size": 8000000000000, "raid": [2, 2],
+                                              "smart_ok": True, "temps": [38, 39]})
+        self.assertFalse(desk.storage({**prom, "smart_status": {"sda": 1.0, "sdb": 0.0}})["smart_ok"])
+        self.assertIsNone(desk.storage(None))
+        self.assertIsNone(desk.storage({**prom, "free_bytes": None}))
+
+    def test_network_partial(self):
+        prom = {"speed_last": 930e6, "speed_median": 940e6}
+        self.assertEqual(desk.network(prom, None, 0),
+                         {"down": 930e6, "median": 940e6, "ping": None, "rx": None, "tx": None, "netwatch": 0})
+        self.assertEqual(desk.network(None, {"ping": 9.0, "rx": 1e6, "tx": 2e5}, None)["rx"], 1e6)
+        self.assertIsNone(desk.network(None, None, None))
+
+    def test_details_keys(self):
+        d = desk.details(None, None, None, [], [], 1797600000.5)
+        self.assertEqual(set(d), {"now", "weather", "storage", "network", "tailscale", "lan"})
+        self.assertEqual(d["now"], 1797600000)

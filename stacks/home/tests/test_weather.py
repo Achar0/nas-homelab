@@ -117,3 +117,25 @@ class Italian(unittest.TestCase):
     def test_now_italian(self):
         self.assertEqual(weather.build(raw(current_code=61), MORNING, 0)["now"]["it"], "Pioggia debole")
         self.assertEqual(weather.build(raw(current_code=999), MORNING, 0)["now"]["it"], "Meteo")
+
+
+class Details(unittest.TestCase):
+    """The desk's weather screen: 12 hours from now, then tomorrow and the day after."""
+
+    def test_twelve_hours_from_now(self):
+        d = weather.details(raw(), MORNING)
+        self.assertEqual(len(d["hours"]), 12)
+        rome = weather.ZoneInfo("Europe/Rome")
+        self.assertEqual(d["hours"][0]["t"], int(datetime(2026, 11, 7, 7, tzinfo=rome).timestamp()))
+        self.assertEqual(d["hours"][-1]["t"], int(datetime(2026, 11, 7, 18, tzinfo=rome).timestamp()))
+        self.assertEqual(d["hours"][0], {"t": d["hours"][0]["t"], "icon": "☁️", "temp": 14, "rain": 10})
+
+    def test_days_are_tomorrow_and_after(self):
+        d = weather.details(raw(temp_at={27: 2, 39: 20}, rain_at={34: 80}, code_at={36: 61}), MORNING)
+        self.assertEqual(d["days"], [
+            {"date": "2026-11-08", "icon": "🌦", "min": 2, "max": 20, "rain": 80},
+            {"date": "2026-11-09", "icon": "☁️", "min": 14, "max": 14, "rain": 10},
+        ])
+
+    def test_unknown_code_icon(self):
+        self.assertEqual(weather.details(raw(code_at={7: 999}), MORNING)["hours"][0]["icon"], "🌡")

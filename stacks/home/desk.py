@@ -67,3 +67,104 @@ def due(state, local):
            if last and _holds(k, last["level"], last["charging"])]
     state["held"] = []
     return out
+
+
+# ---- GET /api/desk/details: the detail screens (weather, NAS, network, devices) ----
+
+def lan(arp_text, clients, ptr=None):
+    """Devices the NAS talked to lately (its ARP table on eth0; every device uses AdGuard on the NAS for DNS,
+    so this is close to "online now"). Names: a persistent AdGuard client (by IP or MAC), then the router's
+    reverse DNS (`ptr`, domain dropped), then an automatic AdGuard client, else the IP. AdGuard runs on Docker's
+    bridge network, so it sees LAN queries from the bridge gateway: its automatic names rarely match."""
+    ptr = {ip: n.split(".")[0] for ip, n in (ptr or {}).items() if n}
+    clients = clients or {}
+    named = {}
+    for c in clients.get("clients") or []:
+        for i in c.get("ids") or []:
+            named.setdefault(i.lower(), c.get("name") or "")
+    auto = {c.get("ip"): c.get("name") for c in clients.get("auto_clients") or [] if c.get("name")}
+    out = []
+    for line in arp_text.splitlines()[1:]:
+        f = line.split()
+        if len(f) < 6 or f[2] != "0x2" or f[5] != "eth0":
+            continue
+        ip, mac = f[0], f[3].lower()
+        out.append({"name": named.get(ip) or named.get(mac) or ptr.get(ip) or auto.get(ip) or ip, "ip": ip})
+    return sorted(out, key=lambda d: d["name"].lower())
+
+
+def ptr_query(ip, qid):
+    """A DNS question for the PTR record of an IPv4 address (the router names the DHCP clients it knows)."""
+    labels = list(reversed(ip.split("."))) + ["in-addr", "arpa"]
+    qname = b"".join(bytes([len(x)]) + x.encode() for x in labels) + b"\0"
+    return qid.to_bytes(2, "big") + bytes.fromhex("0100" "0001" "0000" "0000" "0000") + qname + bytes.fromhex("000c0001")
+
+
+def _dns_name(pkt, i, depth=0):
+    labels = []
+    while True:
+        n = pkt[i]
+        if n == 0:
+            return ".".join(labels), i + 1
+        if n & 0xC0 == 0xC0:   # compression: the rest of the name is elsewhere in the packet
+            if depth > 8:
+                raise ValueError("pointer loop")
+            rest, _ = _dns_name(pkt, ((n & 0x3F) << 8) | pkt[i + 1], depth + 1)
+            return ".".join(labels + ([rest] if rest else [])), i + 2
+        labels.append(pkt[i + 1:i + 1 + n].decode("utf-8", "replace"))
+        i += 1 + n
+
+
+def ptr_answer(pkt):
+    """A DNS reply -> (query id, name or None). Malformed -> (None, None)."""
+    if len(pkt) < 12:
+        return None, None
+    try:
+        qid, rcode = int.from_bytes(pkt[0:2], "big"), pkt[3] & 0x0F
+        qd, an = int.from_bytes(pkt[4:6], "big"), int.from_bytes(pkt[6:8], "big")
+        i = 12
+        for _ in range(qd):
+            i = _dns_name(pkt, i)[1] + 4
+        if rcode or not an:
+            return qid, None
+        for _ in range(an):
+            i = _dns_name(pkt, i)[1]
+            rtype, rdlen = int.from_bytes(pkt[i:i + 2], "big"), int.from_bytes(pkt[i + 8:i + 10], "big")
+            i += 10
+            if rtype == 12:
+                return qid, _dns_name(pkt, i)[0] or None
+            i += rdlen
+        return qid, None
+    except (IndexError, ValueError):
+        return None, None
+
+
+def tailscale(online, seen):
+    """Tailnet devices from Mission Control's metrics: online first, then the most recently seen."""
+    out = [{"name": n, "online": bool(v), "seen": int(seen[n]) if n in seen else None} for n, v in online.items()]
+    return sorted(out, key=lambda d: (not d["online"], -(d["seen"] or 0), d["name"]))
+
+
+def storage(prom):
+    if not prom or prom.get("free_bytes") is None:
+        return None
+    ratio = prom.get("free_ratio")
+    smart = prom.get("smart_status") or {}
+    md = (prom.get("md_active"), prom.get("md_required"))
+    return {"free": int(prom["free_bytes"]), "size": int(prom["free_bytes"] / ratio) if ratio else None,
+            "raid": [int(md[0]), int(md[1])] if None not in md else None,
+            "smart_ok": all(v == 1 for v in smart.values()) if smart else None,
+            "temps": [round(v) for _, v in sorted((prom.get("drive_temp") or {}).items())]}
+
+
+def network(prom, live, netwatch):
+    if prom is None and live is None and netwatch is None:
+        return None
+    prom, live = prom or {}, live or {}
+    return {"down": prom.get("speed_last"), "median": prom.get("speed_median"), "ping": live.get("ping"),
+            "rx": live.get("rx"), "tx": live.get("tx"), "netwatch": netwatch}
+
+
+def details(weather, storage, network, tailscale, lan, now):
+    return {"now": int(now), "weather": weather, "storage": storage, "network": network,
+            "tailscale": tailscale, "lan": lan}
