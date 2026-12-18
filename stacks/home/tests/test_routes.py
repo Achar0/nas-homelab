@@ -694,6 +694,76 @@ class Desk(Base):
         server.attention_tick(gather=lambda now: (dict(empty), []))
         self.assertEqual(self.notes, ["Stacca il caricatore (80 %)"])
 
+    def stub_details(self, lan=lambda: [{"name": "laptop", "ip": "192.0.2.11"}]):
+        """Stub the details readers; returns a call counter."""
+        calls = []
+        def wrap(fn):
+            def inner():
+                calls.append(fn)
+                return fn()
+            return inner
+        names = ("read_live", "read_tailscale", "read_lan")
+        reals = [getattr(server, n) for n in names]
+        server.read_live = wrap(lambda: {"ping": 9.0, "rx": 1e6, "tx": 2e5})
+        server.read_tailscale = wrap(lambda: [{"name": "nas", "online": True, "seen": None}])
+        server.read_lan = wrap(lan)
+        server.LATEST.pop("details", None)
+        for n, r in zip(names, reals):
+            self.addCleanup(setattr, server, n, r)
+        self.addCleanup(server.LATEST.pop, "details", None)
+        return calls
+
+    def test_router_names_over_udp(self):
+        import socket as so
+        fake = so.socket(so.AF_INET, so.SOCK_DGRAM)
+        fake.bind(("127.0.0.1", 0))
+        def answer():
+            for _ in range(2):
+                q, addr = fake.recvfrom(512)
+                name = b"\x06laptop\x03lan\x00" if b"\x0211\x01" in q else None   # knows 192.0.2.11 only
+                if name:
+                    rr = b"\xc0\x0c" + bytes.fromhex("000c000100000e10") + len(name).to_bytes(2, "big") + name
+                    fake.sendto(q[:2] + bytes.fromhex("818000010001" "00000000") + q[12:] + rr, addr)
+                else:
+                    fake.sendto(q[:2] + bytes.fromhex("818300010000" "00000000") + q[12:], addr)
+        threading.Thread(target=answer, daemon=True).start()
+        self.addCleanup(fake.close)
+        server.LATEST.pop("ptr", None)
+        self.addCleanup(server.LATEST.pop, "ptr", None)
+        names = server.read_router_names(["192.0.2.10", "192.0.2.11"], dns=fake.getsockname())
+        self.assertEqual(names, {"192.0.2.11": "laptop.lan"})
+
+    def test_details_gate(self):
+        self.stub_details()
+        self.assertEqual(self.call("/api/desk/details")[0], 401)
+        self.assertEqual(self.call("/api/desk/details", headers={"Authorization": "Bearer x"})[0], 401)
+        self.assertEqual(self.call("/api/desk/details", cookie=self.cookie())[0], 401)
+        os.environ["DESK_TOKEN"] = ""
+        self.assertEqual(self.call("/api/desk/details", headers=BEARER)[0], 404)
+
+    def test_details_shape(self):
+        self.stub_details()
+        status, _, data = self.call("/api/desk/details", headers=BEARER)
+        self.assertEqual(status, 200)
+        body = json.loads(data)
+        self.assertEqual(set(body), {"now", "weather", "storage", "network", "tailscale", "lan"})
+        self.assertEqual(body["lan"], [{"name": "laptop", "ip": "192.0.2.11"}])
+        self.assertEqual(body["network"]["ping"], 9.0)
+
+    def test_details_dead_source_is_null(self):
+        def boom():
+            raise OSError("adguard down")
+        self.stub_details(lan=boom)
+        body = json.loads(self.call("/api/desk/details", headers=BEARER)[2])
+        self.assertIsNone(body["lan"])
+        self.assertEqual(body["tailscale"][0]["name"], "nas")
+
+    def test_details_cached(self):
+        calls = self.stub_details()
+        self.call("/api/desk/details", headers=BEARER)
+        self.call("/api/desk/details", headers=BEARER)
+        self.assertEqual(len(calls), 3)   # one round of the three readers
+
     def test_push_switch_off_silences_reminders(self):
         real = server.alert_rules
         server.alert_rules = lambda: {**real(), "push": False}

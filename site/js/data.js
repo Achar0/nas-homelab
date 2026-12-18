@@ -11,7 +11,7 @@
 //   onFail    what the user notices when this node fails
 
 window.HOMELAB = {
-  reviewed: "2026-12-17",
+  reviewed: "2026-12-18",
   repo: "https://github.com/Achar0/nas-homelab",
 
   // Sections, by grid columns/rows. Each is drawn as its own panel; part: "nas" sits under the NAS title.
@@ -108,7 +108,7 @@ window.HOMELAB = {
     // Own apps
     {
       id: "home", label: "Home", sub: ":3001 · guest / admin / TV", icon: "home", col: 3, row: 0,
-      needs: ["nas", "volume"], soft: ["proxy", "glances", "netwatch", "speedtest", "qbit"],
+      needs: ["nas", "volume"], soft: ["proxy", "glances", "netwatch", "speedtest", "qbit", "adguard"],
       facts: { "Guest": "status, news, downloads", "Admin": "/admin/ · passkeys or password", "TV": "/tv · /iptv.m3u" },
       notes: ["Owner's page: attention cards with urgent takeover + ntfy push, news, arrivals, IPTV lists, dock."],
       onFail: "Guests and the TV idle page go blank. Uptime Kuma's Home monitor fires.",

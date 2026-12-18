@@ -47,6 +47,8 @@ SETTINGS_PATH = os.path.join(DATA, "settings.json")
 NEWS_DB = os.path.join(DATA, "news.db")   # archive: every story shown (30 days), opened ones (90 days)
 PROM = E("PROM_URL", "http://127.0.0.1:9090")
 NETWATCH = E("NETWATCH_URL", "http://127.0.0.1:8790")
+ADGUARD = E("ADGUARD_URL", "http://127.0.0.1:8080")   # device names for the desk's LAN list (optional)
+ROUTER_DNS = E("ROUTER_DNS", "192.168.1.1")            # the router names its DHCP clients (reverse DNS)
 DOCKER = E("DOCKER_URL", "http://127.0.0.1:2375")
 QBT = E("QBT_URL", "http://127.0.0.1:8888")
 KUMA = E("KUMA_URL", "http://127.0.0.1:3002")
@@ -169,6 +171,100 @@ def read_prom():
         "speed_last": prom_one("mc_speedtest_download_bits_per_second"),
         "speed_median": prom_one("quantile_over_time(0.5, mc_speedtest_download_bits_per_second[30d])"),
     }
+
+
+# ---- Desk details (GET /api/desk/details): read only while a detail screen is shown ----
+
+DETAILS_TTL = 15   # seconds: two quick swipes don't query twice
+ARP = "/proc/net/arp"   # host networking: the NAS's own neighbour table
+
+
+def read_live():
+    return {"ping": prom_one("mc_speedtest_ping_ms"),
+            "rx": prom_one('rate(node_network_receive_bytes_total{device="eth0"}[1m]) * 8'),
+            "tx": prom_one('rate(node_network_transmit_bytes_total{device="eth0"}[1m]) * 8')}
+
+
+def read_tailscale():
+    return desk.tailscale(prom_by("mc_tailscale_peer_online", "name"), prom_by("mc_tailscale_peer_last_seen_seconds", "name"))
+
+
+def read_adguard_clients():
+    user = E("ADGUARD_USER", "")
+    if not user:
+        return None
+    auth_header = "Basic " + base64.b64encode(f"{user}:{E('ADGUARD_PASS', '')}".encode()).decode()
+    return json.loads(get(ADGUARD + "/control/clients", {"Authorization": auth_header}))
+
+
+PTR_TTL = 600   # seconds: router names rarely change
+
+
+def read_router_names(ips, dns=None, wait=1.5):
+    """Reverse DNS for each IP straight from the router (AdGuard doesn't forward private PTR lookups).
+    All questions go out at once; answers are collected for at most `wait` seconds. Cached 10 min."""
+    now = time.time()
+    cache = LATEST.setdefault("ptr", {})   # ip -> (name or None, when)
+    todo = [ip for ip in ips if ip not in cache or now - cache[ip][1] > PTR_TTL]
+    if todo:
+        ids = {i + 1: ip for i, ip in enumerate(todo)}
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            for qid, ip in ids.items():
+                s.sendto(desk.ptr_query(ip, qid), dns or (ROUTER_DNS, 53))
+            deadline, got = now + wait, {}
+            while len(got) < len(ids) and time.time() < deadline:
+                s.settimeout(max(0.01, deadline - time.time()))
+                try:
+                    qid, name = desk.ptr_answer(s.recv(512))
+                except OSError:
+                    break
+                if qid in ids:
+                    got[ids[qid]] = name
+        for ip in todo:
+            cache[ip] = (got.get(ip), now)
+    return {ip: cache[ip][0] for ip in ips if ip in cache and cache[ip][0]}
+
+
+def read_lan():
+    with open(ARP) as f:
+        arp = f.read()
+    try:
+        clients = read_adguard_clients()
+    except (OSError, ValueError):
+        clients = None   # AdGuard down or refusing: the list still shows, with router names or IPs
+    ips = [d["ip"] for d in desk.lan(arp, None)]
+    try:
+        ptr = read_router_names(ips)
+    except OSError:
+        ptr = None
+    return desk.lan(arp, clients, ptr)
+
+
+def read_details():
+    now = time.time()
+    with lock:
+        cached = LATEST.get("details")
+        if cached and now - cached[0] < DETAILS_TTL:
+            return cached[1]
+        prom = (LATEST["inputs"] or {}).get("prom")
+        att = LATEST["attention"]
+        netwatch = (None if "netwatch" in att.get("sources_down", []) else
+                    sum(1 for i in att["items"] if i.get("app") == "netwatch" and not i.get("resolved")))
+        wd = weather.fresh(LATEST.get("weather_details"), now)
+
+    def safe(read):
+        try:
+            return read()
+        except Exception as e:   # one dead source must not blank the others
+            print(f"desk details: {read.__name__}: {e}", flush=True)
+            return None
+
+    live, ts, lan = safe(read_live), safe(read_tailscale), safe(read_lan)
+    w = {k: v for k, v in wd.items() if k != "fetched"} if wd else None
+    data = desk.details(w, desk.storage(prom), desk.network(prom, live, netwatch), ts, lan, now)
+    with lock:
+        LATEST["details"] = (now, data)
+    return data
 
 
 def read_kuma():
@@ -562,7 +658,9 @@ def iptv_delete(list_id):
 
 def weather_tick():
     # A failed fetch raises here, so the previous weather stays until weather.fresh() retires it
-    LATEST["weather"] = weather.build(json.loads(get_limited(weather.URL)), datetime.now(), time.time())
+    raw, now = json.loads(get_limited(weather.URL)), datetime.now()
+    LATEST["weather"] = weather.build(raw, now, time.time())
+    LATEST["weather_details"] = {**weather.details(raw, now), "fetched": time.time()}   # the desk's weather screen
 
 
 def feeds_loop():
@@ -718,6 +816,10 @@ class Handler(SimpleHTTPRequestHandler):
             with lock:
                 data = desk.view(LATEST["attention"], weather.fresh(LATEST["weather"], time.time()), time.time())
             return self.json(data)
+        if path == "/api/desk/details":
+            if self.desk_denied():
+                return None
+            return self.json(read_details())
         if path == "/":
             if self.logged_in():   # never back to ?next: another port just refused this cookie, it would loop
                 return self.redirect(auth.DEFAULT_NEXT)

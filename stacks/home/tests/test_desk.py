@@ -119,6 +119,26 @@ class Details(unittest.TestCase):
         self.assertNotIn("172.17.0.2", ips)
         self.assertEqual(desk.lan("IP address HW type Flags HW address Mask Device\n", None), [])
 
+    def test_lan_router_name_after_persistent_before_auto(self):
+        ptr = {"192.0.2.10": "router-name", "192.0.2.12": "Living-TV.home.lan"}
+        names = {d["ip"]: d["name"] for d in desk.lan(ARP, CLIENTS, ptr)}
+        self.assertEqual(names["192.0.2.10"], "phone")        # the owner's AdGuard name wins
+        self.assertEqual(names["192.0.2.12"], "Living-TV")    # router name, domain dropped, before AdGuard's auto name
+
+    def test_ptr_query_packet(self):
+        q = desk.ptr_query("192.0.2.10", 0x1234)
+        self.assertEqual(q[:12], bytes.fromhex("123401000001000000000000"))
+        self.assertEqual(q[12:], b"\x0210\x012\x010\x03192\x07in-addr\x04arpa\x00" + bytes.fromhex("000c0001"))
+
+    def test_ptr_answer_with_compression(self):
+        q = desk.ptr_query("192.0.2.10", 7)
+        rdata = b"\x02tv\x04home\x00"
+        answer = b"\xc0\x0c" + bytes.fromhex("000c0001") + bytes.fromhex("00000e10") + len(rdata).to_bytes(2, "big") + rdata
+        reply = bytes.fromhex("000781800001000100000000") + q[12:] + answer
+        self.assertEqual(desk.ptr_answer(reply), (7, "tv.home"))
+        self.assertEqual(desk.ptr_answer(bytes.fromhex("000781830001000000000000") + q[12:]), (7, None))   # NXDOMAIN
+        self.assertEqual(desk.ptr_answer(b"junk"), (None, None))
+
     def test_lan_without_adguard_uses_ips(self):
         self.assertEqual([d["name"] for d in desk.lan(ARP, None)], ["192.0.2.10", "192.0.2.11", "192.0.2.12"])
 
