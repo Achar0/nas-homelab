@@ -90,7 +90,9 @@ def lan(arp_text, clients, ptr=None):
             continue
         ip, mac = f[0], f[3].lower()
         out.append({"name": named.get(ip) or named.get(mac) or ptr.get(ip) or auto.get(ip) or ip, "ip": ip})
-    return sorted(out, key=lambda d: d["name"].lower())
+    # named devices first, alphabetically; unnamed ones (name = IP) after them, in numeric IP order
+    return sorted(out, key=lambda d: (d["name"] == d["ip"], [] if d["name"] != d["ip"] else
+                                      [int(x) for x in d["ip"].split(".")], d["name"].lower()))
 
 
 def ptr_query(ip, qid):

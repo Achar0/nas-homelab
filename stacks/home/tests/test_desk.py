@@ -142,6 +142,12 @@ class Details(unittest.TestCase):
     def test_lan_without_adguard_uses_ips(self):
         self.assertEqual([d["name"] for d in desk.lan(ARP, None)], ["192.0.2.10", "192.0.2.11", "192.0.2.12"])
 
+    def test_lan_named_first_then_ips_in_numeric_order(self):
+        arp = "IP address HW type Flags HW address Mask Device\n" + "".join(
+            f"192.0.2.{n}  0x1  0x2  aa:bb:cc:dd:ee:{n:02x}  *  eth0\n" for n in (7, 10, 30, 8))
+        out = desk.lan(arp, None, {"192.0.2.30": "zeta", "192.0.2.10": "Alpha"})
+        self.assertEqual([d["name"] for d in out], ["Alpha", "zeta", "192.0.2.7", "192.0.2.8"])
+
     def test_tailscale_online_first_then_recent(self):
         out = desk.tailscale({"nas": 1, "laptop": 0, "tablet": 0, "phone": 1}, {"laptop": 100.0, "tablet": 500.0})
         self.assertEqual([(d["name"], d["online"], d["seen"]) for d in out],
