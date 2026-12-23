@@ -157,7 +157,7 @@ Notes per service:
 
 - **iPhone backup**
   - Same kind of backup as Finder/iTunes (apps, settings, messages, photos), encrypted with `BACKUP_PASSWORD` from `.env`. Without that password the backup can't be restored. `BACKUP_DIR` in `.env` sets the target folder.
-  - **iOS 27 asks for the iPhone PIN before every encrypted backup**, so it can't run silently at night. Between 21:00 and 23:00 the scheduler starts one backup per evening (if the last good one is ≥ 20 h old and the iPhone is on home Wi-Fi) and pushes an ntfy "enter your PIN"; without the PIN the attempt is dropped after 30 min. ntfy also on a failed run and after 72 h without a good backup.
+  - **iOS 27 asks for the iPhone PIN before every encrypted backup**, so it can't run silently at night. Between 21:00 and 23:00 the scheduler starts one backup per evening (if the last good one is ≥ 20 h old and the iPhone is on home Wi-Fi) and pushes an ntfy "enter your PIN"; without the PIN the attempt is dropped after 30 min. If the transfer goes silent for 20 min (`STALL_TIMEOUT_MIN`, the connection froze) the run is stopped too. `idevicebackup2` ignores a normal stop when its connection is dead, so the script forces it. Tests with a fake iPhone: `tests/run.sh`. ntfy also on a failed run and after 72 h without a good backup.
   - USB goes through the standard `usbmuxd` (run with `-p`: its preflight hung on iOS 27). netmuxd runs in shim mode in front of it and only adds Wi-Fi devices found by mDNS (`_apple-mobdev2._tcp`, host networking). netmuxd's own USB driver wedged after long sessions (`Mux error -8`).
   - netmuxd sometimes misses the iPhone's announcement (it shares port 5353 with UGOS's avahi); when the iPhone isn't visible the scripts restart only netmuxd, which finds it again within seconds.
   - One-time setup with the iPhone on the NAS's USB port: `docker exec -it iphone-backup iphone-pair` (pair, turn on Wi-Fi connections, turn on encryption), then a first full backup with `iphone-backup --usb`. `iphone-status` shows the state; `data/status.json` is there for dashboards.
@@ -168,6 +168,7 @@ Notes per service:
   - Its own config (`conf/AdGuardHome.yaml`) holds a password hash, so it is **not** in this repo.
   - **Changing its password:** there is no UI for it. Stop the container, put a bcrypt hash in `users[].password` (the file is root-owned: `sudo`), start it, and in the same step update `ADGUARD_PASS` in `home/.env` and `mission-control/.env`, then recreate both. AdGuard sees every client through the bridge gateway, so its login rate limit (5 failures → 15 min) counts Home's and Mission Control's failed polls together with the browser: with a stale password they lock the admin out again and again. A restart clears the lock (it is kept in memory).
   - Filter lists: AdGuard DNS filter, HaGeZi Pro, HaGeZi Threat Intelligence Feeds (malware/phishing, ~1.4 M rules) and CHN: anti-AD (Chinese ad networks). With all four, AdGuard uses ~600 MB RAM. Custom rule: `||imasdk.googleapis.com^` (Google's video pre-roll SDK; olevod still plays with it blocked).
+  - **Rate limit off, 64 MB optimistic cache.** AdGuard's default limit (20 lookups/s) counts a whole /24 as one client, so the entire home shared it: in a burst of 60 lookups, 40 were dropped and the devices waited seconds to retry. The limit protects public resolvers; this one answers only the LAN and the tailnet. The optimistic cache answers at once from an expired entry and refreshes it in the background.
   - DNS can't remove first-party banners (e.g. olevod serves ads from the same API as its content); use Brave Shields → Aggressive / *Block element* for those.
 - **Paperless**
   - Paperless-ngx with SQLite, plus a small task queue (`paperless-broker`) and a nightly export (`paperless-exporter`). Design: [`docs/superpowers/specs/2026-12-23-paperless-design.md`](docs/superpowers/specs/2026-12-23-paperless-design.md).
@@ -522,6 +523,9 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 
 **2026-12-23**
 
+- **AdGuard:** rate limit removed and cache enlarged (4 → 64 MB, optimistic). The default limit was shared by the whole home and dropped lookups during bursts; 60 parallel lookups went from 40 lost to none.
+- **iPhone backup:** a frozen transfer no longer hangs forever (it blocked the next backups too), and the 30-minute PIN limit really works: the script had stopped recognising the wait after its own log line, and the backup tool ignored the stop signal.
+- **Uptime Kuma:** the "Home" monitor now alerts the phone directly. Home pushes the alerts for every other service, so nothing reported Home itself being down.
 - **Paperless** (:8013): searchable archive of the family documents, in Italian and Chinese, filled with copies of the existing files. HTTPS through Caddy, dock entry on Home, Uptime Kuma monitor, map node, nightly restorable export.
 
 **2026-12-18**
