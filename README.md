@@ -165,6 +165,7 @@ Notes per service:
   - Port 53 is bound to `192.168.1.14` only. Binding `0.0.0.0:53` clashes with the dnsmasq that UGOS runs for its VMs.
   - `network_mode: bridge` is set explicitly, because the UGOS project UI created the container without a network.
   - Its own config (`conf/AdGuardHome.yaml`) holds a password hash, so it is **not** in this repo.
+  - **Changing its password:** there is no UI for it. Stop the container, put a bcrypt hash in `users[].password` (the file is root-owned: `sudo`), start it, and in the same step update `ADGUARD_PASS` in `home/.env` and `mission-control/.env`, then recreate both. AdGuard sees every client through the bridge gateway, so its login rate limit (5 failures → 15 min) counts Home's and Mission Control's failed polls together with the browser: with a stale password they lock the admin out again and again. A restart clears the lock (it is kept in memory).
   - Filter lists: AdGuard DNS filter, HaGeZi Pro, HaGeZi Threat Intelligence Feeds (malware/phishing, ~1.4 M rules) and CHN: anti-AD (Chinese ad networks). With all four, AdGuard uses ~600 MB RAM. Custom rule: `||imasdk.googleapis.com^` (Google's video pre-roll SDK; olevod still plays with it blocked).
   - DNS can't remove first-party banners (e.g. olevod serves ads from the same API as its content); use Brave Shields → Aggressive / *Block element* for those.
 - **qBittorrent (UGREEN app)**
@@ -509,7 +510,8 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 
 **2026-12-18**
 
-- **Desk details:** `GET /api/desk/details` for the desk app's swipeable screens (weather by the hour, NAS space, network, Tailscale and LAN devices). AdGuard is a soft dependency of Home for device names.
+- **Desk details:** `GET /api/desk/details` for the desk app's swipeable screens (weather by the hour, NAS space, network, Tailscale and LAN devices). AdGuard is a soft dependency of Home for device names. LAN list: named devices first, then the unnamed ones in numeric IP order (they were sorted as text, before the names).
+- **AdGuard password changed**; how to do it without locking yourself out is now under AdGuard Home in section 3.
 
 **2026-12-17**
 
