@@ -18,7 +18,8 @@ SLOW = "Internet is slow right now"
 # Uptime Kuma monitor name (lowercase, matched as a substring; first match wins) -> plain name
 PLAIN_NAMES = (("adguard", "Ad blocking"), ("qbittorrent", "Downloading"), ("autobangumi", "Episode tracking"),
                ("speedtest", "Speed test"), ("mission control", "Monitoring"), ("netwatch", "Monitoring"),
-               ("tailscale", "Remote access"), ("theater", "The media library"), ("home", "The home page"))
+               ("tailscale", "Remote access"), ("theater", "The media library"), ("paperless", "The document archive"),
+               ("home", "The home page"))
 
 
 def _warn(title, detail=""):
@@ -95,7 +96,8 @@ def summary(inputs, arrivals_data, now, updated, rules=attention.DEFAULT_RULES):
 TV_EPISODES = 3
 ZH_TITLES = {STORAGE: "存储需要检查", BROKEN: "有些服务出了问题", SLOW: "网络有点慢"}
 ZH_NAMES = {"Ad blocking": "广告拦截", "Downloading": "下载", "Episode tracking": "追剧更新", "Speed test": "测速",
-            "Monitoring": "监控", "Remote access": "远程访问", "The media library": "影音库", "The home page": "主页",
+            "Monitoring": "监控", "Remote access": "远程访问", "The media library": "影音库", "The document archive": "文档库",
+            "The home page": "主页",
             "A service": "某项服务"}
 
 

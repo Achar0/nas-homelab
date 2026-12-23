@@ -12,7 +12,7 @@ ssh "$NAS" 'cd /volume1/docker && find adguard homepage dockge uptime-kuma autob
     -o -path "homepage/config/widgets.yaml" -o -path "homepage/config/bookmarks.yaml" \
     -o -path "homepage/config/docker.yaml" -o -path "homepage/config/custom.css" -o -path "netwatch/static/*" \
     -o -name "prometheus.yml" -o -name ".env.example" -o -path "mission-control/web/static/*" \
-    -o -path "home/static/*" -o -path "home/feeds.json" -o -path "paperless/export-nightly.sh" \) \
+    -o -path "home/static/*" -o -path "home/feeds.json" -o -path "paperless/export-nightly.sh" -o -path "paperless/tesseract.cfg" \) \
     -not -path "*/data/*" -print0 2>/dev/null | tar --null -T - -cf -' | tar -C stacks -xf -
 
 # UGREEN app-store qBittorrent (compose only)

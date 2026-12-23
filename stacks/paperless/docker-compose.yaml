@@ -24,8 +24,12 @@ services:
       # Text recognition: Italian first, then simplified Chinese and English
       PAPERLESS_OCR_LANGUAGES: chi-sim
       PAPERLESS_OCR_LANGUAGE: ita+chi_sim+eng
+      # Without this Tesseract puts spaces between Chinese words and searching a phrase finds nothing
+      PAPERLESS_OCR_USER_ARGS: '{"tesseract_config": ["/etc/tesseract-paperless.cfg"]}'
       PAPERLESS_DATE_ORDER: DMY
       # Inbox: subfolders become tags, a file already in the archive is skipped
+      # Look every 30 s: the default (file notifications) misses whole folders moved into the inbox
+      PAPERLESS_CONSUMER_POLLING_INTERVAL: 30
       PAPERLESS_CONSUMER_RECURSIVE: "true"
       PAPERLESS_CONSUMER_SUBDIRS_AS_TAGS: "true"
       PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
@@ -41,6 +45,7 @@ services:
       - ./media:/usr/src/paperless/media
       - ./consume:/usr/src/paperless/consume   # inbox: files are deleted once stored, so copies only
       - ./export:/usr/src/paperless/export
+      - ./tesseract.cfg:/etc/tesseract-paperless.cfg:ro
     mem_limit: 1536m
     cpus: 2
 

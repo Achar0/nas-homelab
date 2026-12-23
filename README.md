@@ -132,12 +132,13 @@ All stacks live in `/volume1/docker/<stack>/` on the NAS and in [`stacks/`](stac
 | Service | URL | Stack folder | Purpose |
 |---|---|---|---|
 | AdGuard Home | http://192.168.1.14:8080 | `adguard` | Network-wide ad and tracker blocking (DNS) |
-| Caddy | `https://<nas-name>.<tailnet>.ts.net` on :3443 (Home), :8843 (Mission Control), :8793 (Netwatch), :9943 (UGOS) | `caddy` | HTTPS in front of the admin pages and UGOS, with a certificate from Tailscale |
+| Caddy | `https://<nas-name>.<tailnet>.ts.net` on :3443 (Home), :8843 (Mission Control), :8793 (Netwatch), :8013 (Paperless), :9943 (UGOS) | `caddy` | HTTPS in front of the admin pages and UGOS, with a certificate from Tailscale |
 | Home | `https://<nas-name>.<tailnet>.ts.net:3443` (guest and admin pages; :3001 redirects there, only the TV page, public news and `/iptv.m3u` stay on http://192.168.1.14:3001) | `home` | Public summary for family and guests, the TV idle page at `/tv` and the clean IPTV playlist at `/iptv.m3u`; the owner's page at `/admin/` (attention with urgent takeover + push, news, arrivals, IPTV lists, dock) needs the admin login (own code, passkeys or password) |
 | Homepage (retired) | — | `homepage` | Old gethomepage dashboard; only its docker proxy (`dockerproxy-2375`) still runs |
 | Desk display | `https://<nas-name>.<tailnet>.ts.net:3443/api/desk` (bearer token) | `home` + app in [nas-homelab-desk](https://github.com/Achar0/nas-homelab-desk) | Android app on the spare phone next to the desk: today's plan, weather, NAS status, battery reminders via ntfy |
 | qBittorrent | http://192.168.1.14:8888 | UGREEN app (`@appstore`) | Downloads and seeding |
 | AutoBangumi | http://192.168.1.14:7892 | `autobangumi` | Anime RSS (Mikan) → qBittorrent, renames for the Theater |
+| Paperless | `https://<nas-name>.<tailnet>.ts.net:8013` | `paperless` | Searchable archive of the family documents (Paperless-ngx), filled with copies |
 | Speedtest Tracker | http://192.168.1.14:8765 | `speedtest-tracker` | Internet speed test every 6 h, 1 year of history |
 | Uptime Kuma | http://192.168.1.14:3002 | `uptime-kuma` | Uptime monitors and phone alerts (ntfy) |
 | Dockge | http://192.168.1.14:5001 | `dockge` | Web UI for compose stacks in `/volume1/docker` |
@@ -168,6 +169,16 @@ Notes per service:
   - **Changing its password:** there is no UI for it. Stop the container, put a bcrypt hash in `users[].password` (the file is root-owned: `sudo`), start it, and in the same step update `ADGUARD_PASS` in `home/.env` and `mission-control/.env`, then recreate both. AdGuard sees every client through the bridge gateway, so its login rate limit (5 failures → 15 min) counts Home's and Mission Control's failed polls together with the browser: with a stale password they lock the admin out again and again. A restart clears the lock (it is kept in memory).
   - Filter lists: AdGuard DNS filter, HaGeZi Pro, HaGeZi Threat Intelligence Feeds (malware/phishing, ~1.4 M rules) and CHN: anti-AD (Chinese ad networks). With all four, AdGuard uses ~600 MB RAM. Custom rule: `||imasdk.googleapis.com^` (Google's video pre-roll SDK; olevod still plays with it blocked).
   - DNS can't remove first-party banners (e.g. olevod serves ads from the same API as its content); use Brave Shields → Aggressive / *Block element* for those.
+- **Paperless**
+  - Paperless-ngx with SQLite, plus a small task queue (`paperless-broker`) and a nightly export (`paperless-exporter`). Design: [`docs/superpowers/specs/2026-12-23-paperless-design.md`](docs/superpowers/specs/2026-12-23-paperless-design.md).
+  - **Only copies go in.** Paperless deletes a file from its inbox once it is stored, so the shared folders are never mounted and stay the originals.
+  - **Adding documents:** upload on the page, use the Swift Paperless app on the iPhone, or copy a file into `consume/<tag>/` (the subfolder becomes a tag). A file that is already in the archive is skipped.
+  - Text recognition is `ita+chi_sim+eng`. PDFs that already contain text are not scanned again.
+  - Word files can't be read directly (that needs two more services): convert them to PDF first.
+  - The stack folder is mode 700, because the `docker` share is open to the other NAS users.
+  - The first login is in `paperless/.env`. Changing it there later does nothing: change the password on the page.
+  - `PAPERLESS_TRUSTED_PROXIES` is the stack network's gateway, where Caddy's requests come from. If the subnet changes, change both, or logins answer 403.
+  - **Backup:** `export/` gets a restorable copy every night at 02:30 (files and `manifest.json`). It never removes files, so deleted documents stay there. Restore into an empty Paperless with `docker exec paperless-8010 document_importer ../export`.
 - **qBittorrent (UGREEN app)**
   - Compose file is in `/volume1/@appstore/com.ugreen.docker.qbittorrent/` and owned by root.
   - I added the mount `/volume1/电影-电视剧-番剧:/media` by hand. A UGREEN app update may revert it.
@@ -482,7 +493,7 @@ Root-only tasks:
 | Area | State |
 |---|---|
 | Exposure | No automatic port forwards (UPnP silent). Remote access only through Tailscale, which needs your account; nothing is opened on the router. |
-| Logins | AdGuard, qBittorrent, Uptime Kuma, Dockge, AutoBangumi and Speedtest Tracker each have their own admin account. Defaults (AutoBangumi `admin/adminadmin`, Speedtest `admin@example.com/password`) must be changed. |
+| Logins | AdGuard, qBittorrent, Uptime Kuma, Dockge, AutoBangumi, Speedtest Tracker and Paperless each have their own admin account. Defaults (AutoBangumi `admin/adminadmin`, Speedtest `admin@example.com/password`) must be changed. |
 | Docker socket | Dockge has full access (root-equivalent). Home and Mission Control only get the read-only proxy (also on `127.0.0.1:2375`, NAS-local). |
 | Home | The guest page and its APIs need no login (LAN + tailnet only). With HTTPS on, the plain-HTTP port 3001 serves only GET/HEAD for `/tv`, `/api/public/tv`, `/api/news` (public view) and `/iptv.m3u`; everything else redirects or is refused. Feed text is reduced to plain text and escaped before display. |
 | Raw disk access | `mc-smartctl-exporter-9633` gets exactly `/dev/sda`, `/dev/sdb`, `/dev/nvme0` with `SYS_RAWIO`/`SYS_ADMIN` to read SMART (approved 2026-11-06). Not privileged. |
@@ -490,6 +501,7 @@ Root-only tasks:
 | Admin login | Home's `/admin/` and APIs, Mission Control and Netwatch refuse without the session cookie (HttpOnly, SameSite=Strict). Admin pages are served over HTTPS (Caddy, certificate from Tailscale) and the session cookie is `Secure`. Plain HTTP on the old ports redirects or refuses, so the password no longer travels in clear. Passkeys (Face ID / Touch ID) sign in without typing the password; the password stays as fallback. Loopback is trusted only for internal calls without `X-Forwarded-*` headers. |
 | Glances | Its own password (`glances/data/glances.pwd`, a hash, not in git). `/api/4/status` (version only), `/docs` and `/openapi.json` (generic API description) stay open; they hold no system data, and everything else answers 401. |
 | Secrets | `.env` files and app data are never committed. See `.gitignore` and the `.env.example` files. |
+| Paperless | Own login, sign-ups off, HTTPS only (it listens on `127.0.0.1:8010`). The folder is readable only by the owner. AI features are off: no document leaves the NAS. |
 | Runs as root | The UGREEN qBittorrent app uses `PUID=0`/`PGID=0`. |
 | Monitoring | Uptime Kuma (service up/down → ntfy), Netwatch (attacker or unexpected-inbound flags → ntfy), Mission Control (history, SMART health). |
 | Backup | **None off-site** (paid cloud dropped, #7). RAID 1 covers one failed disk; UGOS btrfs snapshots (read-only, admin-only to delete) cover deletion and ransomware coming through a share; `scripts/nas-check.sh` monthly for silent corruption. Theft, fire or an attacker with UGOS admin are not covered. The SSD cache is `writethrough`, so losing the NVMe loses no data. |
@@ -507,6 +519,10 @@ Known limits of HTTPS:
 The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/issues)**: planned features, operations (off-site backup, checks after app updates), wishlist items and the small fixes deferred from code reviews.
 
 ## 12. Changelog
+
+**2026-12-23**
+
+- **Paperless** (:8013): searchable archive of the family documents, in Italian and Chinese, filled with copies of the existing files. HTTPS through Caddy, dock entry on Home, Uptime Kuma monitor, map node, nightly restorable export.
 
 **2026-12-18**
 

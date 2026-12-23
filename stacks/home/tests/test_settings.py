@@ -48,13 +48,15 @@ class Defaults(Base):
     def test_seed_services_in_dock_order(self):
         services = self.store().get()["services"]
         self.assertEqual([s["id"] for s in services],
-                         ["home", "mission", "adguard", "qbittorrent", "autobangumi", "speedtest", "kuma", "dockge",
+                         ["home", "mission", "adguard", "qbittorrent", "autobangumi", "paperless", "speedtest", "kuma", "dockge",
                           "netwatch", "glances", "ugos", "firefox"])
         by = {s["id"]: s for s in services}
         self.assertFalse(by["firefox"]["on_dock"])
         self.assertTrue(by["ugos"]["on_dock"])
         self.assertEqual((by["ugos"]["port"], by["ugos"]["scheme"]), (9443, "https"))
         self.assertEqual(by["autobangumi"]["container"], "autobangumi-7892")
+        self.assertEqual((by["paperless"]["port"], by["paperless"]["scheme"]), (8013, "https"))
+        self.assertEqual(by["paperless"]["container"], "paperless-8010")
         self.assertEqual(by["firefox"]["container"], "firefox-app-1")
 
     def test_rail_and_cards(self):
