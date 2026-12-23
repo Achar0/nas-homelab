@@ -19,6 +19,11 @@
 	reverse_proxy 127.0.0.1:8790
 }
 
+# Paperless (documents)
+{$NAS_TS_NAME:invalid.ts.net}:8013 {
+	reverse_proxy 127.0.0.1:8010
+}
+
 # UGOS web UI: a valid certificate instead of UGREEN's self-signed one.
 # The direct ports 9999/9443 stay as the fallback if Caddy is down.
 {$NAS_TS_NAME:invalid.ts.net}:9943 {

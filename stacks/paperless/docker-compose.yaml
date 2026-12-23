@@ -1,0 +1,85 @@
+# Paperless-ngx: searchable archive of the family documents, see README "Paperless".
+# Loopback only; Caddy serves it on https://<nas-name>.<tailnet>.ts.net:8013.
+services:
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
+    container_name: paperless-8010
+    restart: unless-stopped
+    depends_on:
+      - broker
+    ports:
+      - "127.0.0.1:8010:8000"
+    env_file: .env                          # secret key and first admin login (not in git)
+    environment:
+      TZ: Europe/Rome
+      USERMAP_UID: 1000
+      USERMAP_GID: 10
+      PAPERLESS_TIME_ZONE: Europe/Rome
+      PAPERLESS_URL: https://${NAS_TS_NAME:?set NAS_TS_NAME in .env}:8013
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBENGINE: sqlite
+      # Caddy always arrives from this network's gateway. Without it the login limiter answers 403.
+      PAPERLESS_TRUSTED_PROXIES: 172.30.10.1
+      PAPERLESS_PROXY_SSL_HEADER: '["HTTP_X_FORWARDED_PROTO", "https"]'
+      # Text recognition: Italian first, then simplified Chinese and English
+      PAPERLESS_OCR_LANGUAGES: chi-sim
+      PAPERLESS_OCR_LANGUAGE: ita+chi_sim+eng
+      PAPERLESS_DATE_ORDER: DMY
+      # Inbox: subfolders become tags, a file already in the archive is skipped
+      PAPERLESS_CONSUMER_RECURSIVE: "true"
+      PAPERLESS_CONSUMER_SUBDIRS_AS_TAGS: "true"
+      PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
+      # Readable paths on disk, usable without Paperless
+      PAPERLESS_FILENAME_FORMAT: "{{ created_year }}/{{ correspondent }}/{{ title }}"
+      PAPERLESS_FILENAME_FORMAT_REMOVE_NONE: "true"
+      # Small NAS: one document at a time
+      PAPERLESS_TASK_WORKERS: 1
+      PAPERLESS_THREADS_PER_WORKER: 2
+      PAPERLESS_WEBSERVER_WORKERS: 1
+    volumes:
+      - ./data:/usr/src/paperless/data
+      - ./media:/usr/src/paperless/media
+      - ./consume:/usr/src/paperless/consume   # inbox: files are deleted once stored, so copies only
+      - ./export:/usr/src/paperless/export
+    mem_limit: 1536m
+    cpus: 2
+
+  exporter:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
+    container_name: paperless-exporter
+    restart: unless-stopped
+    depends_on:
+      - webserver
+    env_file: .env
+    environment:
+      TZ: Europe/Rome
+      PAPERLESS_TIME_ZONE: Europe/Rome
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBENGINE: sqlite
+    user: "1000:10"
+    working_dir: /usr/src/paperless/src
+    entrypoint: ["/bin/bash", "/export-nightly.sh"]
+    volumes:
+      - ./export-nightly.sh:/export-nightly.sh:ro
+      - ./data:/usr/src/paperless/data
+      - ./media:/usr/src/paperless/media
+      - ./export:/usr/src/paperless/export
+    healthcheck:
+      disable: true
+    mem_limit: 768m
+    cpus: 1
+
+  broker:
+    image: valkey/valkey:9-alpine
+    container_name: paperless-broker
+    restart: unless-stopped
+    volumes:
+      - ./broker:/data
+    mem_limit: 128m
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+          gateway: 172.30.10.1
