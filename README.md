@@ -288,7 +288,7 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 
 **Settings** (`/admin/settings`, behind the admin login). Design: [`docs/superpowers/specs/2026-11-07-admin-settings-design.md`](docs/superpowers/specs/2026-11-07-admin-settings-design.md). Every change saves at once; anything that removes something asks first.
 
-- **Apps:** one switch per app for the dock (shared with Mission Control). **Change order** shows only the dock, with rows to drag or move with arrows. A new container appears under "New on the NAS" with **Add to dock**; if Docker doesn't make its port clear, the row asks. **Ignore** moves it to a closed "Ignored" list, from which it can be brought back. Apps with their own settings link to them.
+- **Apps:** one switch per app for the dock (shared with Mission Control). **Change order** shows only the dock, with rows to drag or move with arrows. A new container appears under "New on the NAS" with **Add to dock**; if Docker doesn't make its port clear, the row asks. One whose container is gone leaves the list by itself. **Ignore** moves it to a closed "Ignored" list, from which it can be brought back. Apps with their own settings link to them.
 - **Alerts:** the numbers in the table below, and phone notifications on or off. The switch covers Home and Netwatch; Uptime Kuma has its own notification settings.
 - **Numbers:** which numbers Home and Mission Control show, and in what order.
 - **News:** switch sources on or off, add one by address + topic + language (the NAS test-fetches it first), or remove it.
@@ -534,7 +534,7 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
   - **Settings** is regrouped into Apps, Alerts, Numbers, News and Account, with one switch per row, and ordering in its own mode.
   - **TV channels** has the playlist address with a copy button and filters by state.
   - Plain words instead of technical ones, the same on every page.
-- **Fixed:** the Paperless icon was missing in Mission Control's dock and nearly invisible in Home's. Containers being recreated by Docker (`<12 hex digits>_name`) no longer appear in Settings as new apps.
+- **Fixed:** the Paperless icon was missing in Mission Control's dock and nearly invisible in Home's. Containers being recreated by Docker (`<12 hex digits>_name`) no longer appear in Settings as new apps, and neither do one-off containers that are gone.
 - **AdGuard:** rate limit removed and cache enlarged (4 → 64 MB, optimistic). The default limit was shared by the whole home and dropped lookups during bursts; 60 parallel lookups went from 40 lost to none.
 - **iPhone backup:** a frozen transfer no longer hangs forever (it blocked the next backups too), and the 30-minute PIN limit really works: the script had stopped recognising the wait after its own log line, and the backup tool ignored the stop signal.
 - **Uptime Kuma:** the "Home" monitor now alerts the phone directly. Home pushes the alerts for every other service, so nothing reported Home itself being down.

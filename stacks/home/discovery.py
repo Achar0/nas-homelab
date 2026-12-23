@@ -48,10 +48,13 @@ def _passing(name):
     return bool(_RECREATING.match(name or ""))
 
 
-def _drop_leftovers(cfg):
-    """Forget rows once made from such a name. True if there were any. Rows the owner settled stay."""
-    rows = [s for s in cfg["services"] if not (_passing(s["container"]) and s["state"] != "known")]
-    known = [n for n in cfg["known_containers"] or [] if not _passing(n)]
+def _drop_leftovers(cfg, names):
+    """Forget rows once made from such a name, and new ones whose container no longer exists (a one-off
+    `docker run`). True if there were any. Rows the owner settled stay."""
+    gone = {s["container"] for s in cfg["services"] if s["container"] and s["state"] == "new" and s["container"] not in names}
+    rows = [s for s in cfg["services"] if s["container"] not in gone
+            and not (_passing(s["container"]) and s["state"] != "known")]
+    known = [n for n in cfg["known_containers"] or [] if n not in gone and not _passing(n)]
     changed = len(rows) != len(cfg["services"]) or len(known) != len(cfg["known_containers"] or [])
     if changed:
         cfg["services"], cfg["known_containers"] = rows, known
@@ -64,7 +67,7 @@ def apply(cfg, containers):
         return False
     containers = [c for c in containers if not (c.get("Names") and _passing(c["Names"][0].lstrip("/")))]
     names = _names(containers)
-    changed = _drop_leftovers(cfg)
+    changed = _drop_leftovers(cfg, names)
     if cfg["known_containers"] is None:   # first scan: everything already here is known, not new
         cfg["known_containers"] = sorted(names)
         changed = True

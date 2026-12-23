@@ -405,6 +405,7 @@ class Services(ServicesBase):
 
     def test_remove_only_when_not_running(self):
         sid = self.new_container()
+        self.assertEqual(self.post(f"/api/settings/services/{sid}", {"on_dock": True})[0], 200)   # the owner added it
         self.assertEqual(self.post(f"/api/settings/services/{sid}/remove")[0], 400)
         server.scan_containers([])
         self.assertEqual(self.post(f"/api/settings/services/{sid}/remove")[0], 200)
