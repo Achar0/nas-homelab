@@ -241,7 +241,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .dock-app {
   display: flex; flex-direction: column; align-items: center; gap: 0.2rem;
-  width: 4.1rem; flex: none;
+  min-width: 4.1rem; padding-inline: 0.3rem; flex: none;   /* as wide as its name: nothing is cut to "Mission Co…" */
   color: var(--text-2);
   text-decoration: none;
   transition: transform 160ms var(--ease);
@@ -258,9 +258,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
 }
-.dock-label { font-size: 0.6875rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dock-app:active { transform: scale(0.92); }
-@media (hover: hover) {
+.dock-label { font-size: 0.6875rem; max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-app:active { transform: scale(0.95); }
+@media (hover: hover) and (pointer: fine) {
   .dock-app:hover { transform: translateY(-3px); color: var(--text); }
 }
 @media (prefers-color-scheme: light) {
@@ -283,7 +283,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .popover h3 { margin: 0 0 0.5rem; font-size: 0.875rem; }
 
 /* ---------- Pointer niceties ---------- */
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .tile:hover, .card:hover, .disk:hover { background: var(--tile); }
 }
 
@@ -304,7 +304,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .head { flex-direction: column; }
   .panel { position: fixed; inset: 0; border-radius: 0; z-index: 30; overflow: auto; grid-template-rows: auto 15rem auto auto; }
   .card.globe-card { min-height: 12rem; }
-  .dock { position: fixed; z-index: 25; left: 0.75rem; right: 0.75rem; bottom: max(0.75rem, env(safe-area-inset-bottom)); justify-self: stretch; }
+  .dock { position: fixed; z-index: 25; left: 0.75rem; right: 0.75rem; bottom: max(0.75rem, env(safe-area-inset-bottom)); justify-self: stretch; gap: 0; padding-inline: 0.2rem; }
+  .dock-app { min-width: 3.9rem; padding-inline: 0.25rem; }   /* as wide as its name; on phones the sixth icon is cut, which shows there is more */
 }
 
 /* ?static: headless screenshots (animations never advance there) */

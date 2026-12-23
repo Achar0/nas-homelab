@@ -40,7 +40,7 @@ export const connections = {
       await fetchState();
       $("cs-connections").textContent = connectionSummary(netState);
     } catch {
-      $("cs-connections").textContent = "unavailable";
+      $("cs-connections").textContent = "not answering";
       return;
     }
     if (!preview && typeof Globe !== "undefined") {

@@ -33,6 +33,7 @@ SEED_SERVICES = (
     service("adguard", "AdGuard", "adguard-home.svg", False, 8080, "adguardhome-8080", settings_path="/#settings"),
     service("qbittorrent", "qBittorrent", "qbittorrent.svg", False, 8888, "qbittorrent-app-1"),
     service("autobangumi", "AutoBangumi", "mdi-television-classic.svg", True, 7892, "autobangumi-7892"),
+    service("paperless", "Paperless", "paperless.svg", False, 8013, "paperless-8010", scheme="https"),   # HTTPS only, through Caddy
     service("speedtest", "Speedtest", "speedtest-tracker.svg", False, 8765, "speedtest-tracker-8765", settings_path="/admin"),
     service("kuma", "Uptime Kuma", "uptime-kuma.svg", False, 3002, "uptime-kuma-3002", settings_path="/settings/general"),
     service("dockge", "Dockge", "dockge.svg", False, 5001, "dockge-5001", settings_path="/settings/general"),
@@ -41,6 +42,24 @@ SEED_SERVICES = (
     service("ugos", "UGOS", "mdi-nas.svg", True, 9443, scheme="https"),
     service("firefox", "Firefox", PLAIN_ICON, True, 5888, "firefox-app-1", on_dock=False),
 )
+
+
+# One line per built-in app: what it is for, in the owner's words. Not saved, so better wording reaches everyone.
+ABOUT = {
+    "home": "Warnings, news and numbers at a glance",
+    "mission": "How the NAS is doing, now and over time",
+    "adguard": "Blocks ads for the whole house",
+    "qbittorrent": "Downloads",
+    "autobangumi": "Fetches new episodes by itself",
+    "paperless": "Your documents, searchable",
+    "speedtest": "How fast the internet is",
+    "kuma": "Checks that every app answers",
+    "dockge": "Start, stop and update the apps",
+    "netwatch": "Who is connecting to the NAS",
+    "glances": "What the NAS is busy with right now",
+    "ugos": "Files, photos and the NAS itself",
+    "firefox": "A browser that runs on the NAS",
+}
 
 
 def feed_id(url):

@@ -14,6 +14,7 @@ services:
       WINDOW_START: 21        # evening window (hours): iOS asks for the PIN each time
       WINDOW_END: 23
       PIN_TIMEOUT_MIN: 30     # give up if the PIN is not entered
+      STALL_TIMEOUT_MIN: 20   # give up if the transfer goes silent (frozen connection)
       MIN_HOURS: 20
     volumes:
       - ${BACKUP_DIR:?set BACKUP_DIR in .env}:/backup   # personal folder on the NAS

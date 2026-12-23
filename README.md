@@ -19,17 +19,21 @@ Made-up data unless noted, because this repo is public. All of them, with descri
 
 ![Guest page with status, news and downloads](docs/screenshots/guest.png)
 
-**Owner's page:** alerts in priority order, news, arrivals and the dock, behind the admin login.
+**Owner's page:** alerts with a button to what fixes them, news, new episodes and the dock, behind the admin login.
 
 ![Owner's page with alert cards, news, NAS numbers and dock](docs/screenshots/home.png)
+
+**Open or search:** press `/` anywhere on the owner's page to open an app or a setting, or to search the documents.
+
+![Search field over the owner's page, with the matching apps listed](docs/screenshots/quick.png)
 
 **TV idle page:** what the Fire TV shows when nobody is using it, at `/tv`.
 
 ![TV page with a large clock, weather, a what-to-bring tip, a news card and new episodes](docs/screenshots/tv.png)
 
-**IPTV lists:** channel status per playlist, with lists added by address or file.
+**TV channels:** how many work, the playlist address for the TV, and the lists it is made from.
 
-![IPTV page with online, lagging and offline counts for each playlist and a form to add one](docs/screenshots/iptv.png)
+![TV channels page with the number of working channels, the playlist address and the lists](docs/screenshots/iptv.png)
 
 **Mission Control:** performance history, disks and services.
 
@@ -43,9 +47,9 @@ Made-up data unless noted, because this repo is public. All of them, with descri
 
 ![Netwatch world map of connections with a list of addresses](docs/screenshots/netwatch.png)
 
-**Settings:** feeds, alert rules, dock order and account, with new containers appearing by themselves.
+**Settings:** apps, alerts, numbers, news and account, with new apps on the NAS appearing by themselves.
 
-![Settings page showing new containers and the dock list](docs/screenshots/settings-services.png)
+![Settings page with two new apps to add and a switch for each app in the dock](docs/screenshots/settings-services.png)
 
 ---
 
@@ -132,12 +136,13 @@ All stacks live in `/volume1/docker/<stack>/` on the NAS and in [`stacks/`](stac
 | Service | URL | Stack folder | Purpose |
 |---|---|---|---|
 | AdGuard Home | http://192.168.1.14:8080 | `adguard` | Network-wide ad and tracker blocking (DNS) |
-| Caddy | `https://<nas-name>.<tailnet>.ts.net` on :3443 (Home), :8843 (Mission Control), :8793 (Netwatch), :9943 (UGOS) | `caddy` | HTTPS in front of the admin pages and UGOS, with a certificate from Tailscale |
+| Caddy | `https://<nas-name>.<tailnet>.ts.net` on :3443 (Home), :8843 (Mission Control), :8793 (Netwatch), :8013 (Paperless), :9943 (UGOS) | `caddy` | HTTPS in front of the admin pages and UGOS, with a certificate from Tailscale |
 | Home | `https://<nas-name>.<tailnet>.ts.net:3443` (guest and admin pages; :3001 redirects there, only the TV page, public news and `/iptv.m3u` stay on http://192.168.1.14:3001) | `home` | Public summary for family and guests, the TV idle page at `/tv` and the clean IPTV playlist at `/iptv.m3u`; the owner's page at `/admin/` (attention with urgent takeover + push, news, arrivals, IPTV lists, dock) needs the admin login (own code, passkeys or password) |
 | Homepage (retired) | — | `homepage` | Old gethomepage dashboard; only its docker proxy (`dockerproxy-2375`) still runs |
 | Desk display | `https://<nas-name>.<tailnet>.ts.net:3443/api/desk` (bearer token) | `home` + app in [nas-homelab-desk](https://github.com/Achar0/nas-homelab-desk) | Android app on the spare phone next to the desk: today's plan, weather, NAS status, battery reminders via ntfy |
 | qBittorrent | http://192.168.1.14:8888 | UGREEN app (`@appstore`) | Downloads and seeding |
 | AutoBangumi | http://192.168.1.14:7892 | `autobangumi` | Anime RSS (Mikan) → qBittorrent, renames for the Theater |
+| Paperless | `https://<nas-name>.<tailnet>.ts.net:8013` | `paperless` | Searchable archive of the family documents (Paperless-ngx), filled with copies |
 | Speedtest Tracker | http://192.168.1.14:8765 | `speedtest-tracker` | Internet speed test every 6 h, 1 year of history |
 | Uptime Kuma | http://192.168.1.14:3002 | `uptime-kuma` | Uptime monitors and phone alerts (ntfy) |
 | Dockge | http://192.168.1.14:5001 | `dockge` | Web UI for compose stacks in `/volume1/docker` |
@@ -156,7 +161,7 @@ Notes per service:
 
 - **iPhone backup**
   - Same kind of backup as Finder/iTunes (apps, settings, messages, photos), encrypted with `BACKUP_PASSWORD` from `.env`. Without that password the backup can't be restored. `BACKUP_DIR` in `.env` sets the target folder.
-  - **iOS 27 asks for the iPhone PIN before every encrypted backup**, so it can't run silently at night. Between 21:00 and 23:00 the scheduler starts one backup per evening (if the last good one is ≥ 20 h old and the iPhone is on home Wi-Fi) and pushes an ntfy "enter your PIN"; without the PIN the attempt is dropped after 30 min. ntfy also on a failed run and after 72 h without a good backup.
+  - **iOS 27 asks for the iPhone PIN before every encrypted backup**, so it can't run silently at night. Between 21:00 and 23:00 the scheduler starts one backup per evening (if the last good one is ≥ 20 h old and the iPhone is on home Wi-Fi) and pushes an ntfy "enter your PIN"; without the PIN the attempt is dropped after 30 min. If the transfer goes silent for 20 min (`STALL_TIMEOUT_MIN`, the connection froze) the run is stopped too. `idevicebackup2` ignores a normal stop when its connection is dead, so the script forces it. Tests with a fake iPhone: `tests/run.sh`. ntfy also on a failed run and after 72 h without a good backup.
   - USB goes through the standard `usbmuxd` (run with `-p`: its preflight hung on iOS 27). netmuxd runs in shim mode in front of it and only adds Wi-Fi devices found by mDNS (`_apple-mobdev2._tcp`, host networking). netmuxd's own USB driver wedged after long sessions (`Mux error -8`).
   - netmuxd sometimes misses the iPhone's announcement (it shares port 5353 with UGOS's avahi); when the iPhone isn't visible the scripts restart only netmuxd, which finds it again within seconds.
   - One-time setup with the iPhone on the NAS's USB port: `docker exec -it iphone-backup iphone-pair` (pair, turn on Wi-Fi connections, turn on encryption), then a first full backup with `iphone-backup --usb`. `iphone-status` shows the state; `data/status.json` is there for dashboards.
@@ -167,7 +172,18 @@ Notes per service:
   - Its own config (`conf/AdGuardHome.yaml`) holds a password hash, so it is **not** in this repo.
   - **Changing its password:** there is no UI for it. Stop the container, put a bcrypt hash in `users[].password` (the file is root-owned: `sudo`), start it, and in the same step update `ADGUARD_PASS` in `home/.env` and `mission-control/.env`, then recreate both. AdGuard sees every client through the bridge gateway, so its login rate limit (5 failures → 15 min) counts Home's and Mission Control's failed polls together with the browser: with a stale password they lock the admin out again and again. A restart clears the lock (it is kept in memory).
   - Filter lists: AdGuard DNS filter, HaGeZi Pro, HaGeZi Threat Intelligence Feeds (malware/phishing, ~1.4 M rules) and CHN: anti-AD (Chinese ad networks). With all four, AdGuard uses ~600 MB RAM. Custom rule: `||imasdk.googleapis.com^` (Google's video pre-roll SDK; olevod still plays with it blocked).
+  - **Rate limit off, 64 MB optimistic cache.** AdGuard's default limit (20 lookups/s) counts a whole /24 as one client, so the entire home shared it: in a burst of 60 lookups, 40 were dropped and the devices waited seconds to retry. The limit protects public resolvers; this one answers only the LAN and the tailnet. The optimistic cache answers at once from an expired entry and refreshes it in the background.
   - DNS can't remove first-party banners (e.g. olevod serves ads from the same API as its content); use Brave Shields → Aggressive / *Block element* for those.
+- **Paperless**
+  - Paperless-ngx with SQLite, plus a small task queue (`paperless-broker`) and a nightly export (`paperless-exporter`). Design: [`docs/superpowers/specs/2026-12-23-paperless-design.md`](docs/superpowers/specs/2026-12-23-paperless-design.md).
+  - **Only copies go in.** Paperless deletes a file from its inbox once it is stored, so the shared folders are never mounted and stay the originals.
+  - **Adding documents:** upload on the page, use the Swift Paperless app on the iPhone, or copy a file into `consume/<tag>/` (the subfolder becomes a tag). A file that is already in the archive is skipped.
+  - Text recognition is `ita+chi_sim+eng`. PDFs that already contain text are not scanned again.
+  - Word files can't be read directly (that needs two more services): convert them to PDF first.
+  - The stack folder is mode 700, because the `docker` share is open to the other NAS users.
+  - The first login is in `paperless/.env`. Changing it there later does nothing: change the password on the page.
+  - `PAPERLESS_TRUSTED_PROXIES` is the stack network's gateway, where Caddy's requests come from. If the subnet changes, change both, or logins answer 403.
+  - **Backup:** `export/` gets a restorable copy every night at 02:30 (files and `manifest.json`). It never removes files, so deleted documents stay there. Restore into an empty Paperless with `docker exec paperless-8010 document_importer ../export`.
 - **qBittorrent (UGREEN app)**
   - Compose file is in `/volume1/@appstore/com.ugreen.docker.qbittorrent/` and owned by root.
   - I added the mount `/volume1/电影-电视剧-番剧:/media` by hand. A UGREEN app update may revert it.
@@ -241,8 +257,8 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 
 **Who sees what.** Design: [`docs/superpowers/specs/2026-11-07-public-summary-design.md`](docs/superpowers/specs/2026-11-07-public-summary-design.md).
 
-- **Guests at `/`:** plain-language status (only "Everything's running" when every source could be read), internet speed, free storage, news without the *Opened* tab, downloads, **Open UGOS** (each person logs in with their own UGOS account) and **Admin**. Recognised episodes appear by name; everything else is only counted ("1 other download"). Intrusion alerts never reach this page. All of it comes from `/api/public/summary` and `/api/news`.
-- **IPTV check:** every 6 h the NAS downloads a real video segment from each channel of the managed playlists. The rail card shows how many are online, lagging (segment under 1.5× real time) or offline and opens `/admin/iptv.html`, where lists are added by address or file, removed and checked on demand. `/iptv.m3u` serves only the fast channels. It is also filtered with the iptv-org catalog (kept in `data/iptv-catalog.json`, the last good copy is reused): only English, Italian and recognised Chinese broadcasters stay, religious, kids, music, adult and partisan news channels go, and the menu reads Lingua cinese, Lingua inglese, Lingua italiana, Motorsport, Finanza. Without a catalog the previous playlist is kept. If fewer than 20 pass, the previous playlist is kept. `IPTV_LISTS` in `.env` only fills the first lists; the checker refuses private addresses, so a list can't reach the NAS's own services.
+- **Guests at `/`:** plain-language status (only "Everything is working" when every source could be read), internet speed, free storage, news without the *Opened* tab, new episodes, **Files & photos** (opens UGOS, each person with their own account) and **Admin login**. Recognised episodes appear by name; everything else is only counted ("1 other download"). Intrusion alerts never reach this page. All of it comes from `/api/public/summary` and `/api/news`.
+- **TV channels (IPTV check):** every 6 h the NAS downloads a real video segment from each channel of the managed playlists. The rail card shows how many work and opens `/admin/iptv.html`: how many work, are slow (segment under 1.5× real time) or don't answer, the playlist address with a copy button, and the lists, which are added by address or file, removed and checked on demand. `/iptv.m3u` serves only the fast channels. It is also filtered with the iptv-org catalog (kept in `data/iptv-catalog.json`, the last good copy is reused): only English, Italian and recognised Chinese broadcasters stay, religious, kids, music, adult and partisan news channels go, and the menu reads Lingua cinese, Lingua inglese, Lingua italiana, Motorsport, Finanza. Without a catalog the previous playlist is kept. If fewer than 20 pass, the previous playlist is kept. `IPTV_LISTS` in `.env` only fills the first lists; the checker refuses private addresses, so a list can't reach the NAS's own services.
 - **TV at `/tv`:** the TV idle screen, public and without buttons. Clock, Milan weather from Open-Meteo (the NAS fetches it every 30 min; hidden after 3 h without data), one what-to-bring tip, rotating news in its original language and recognised episodes. Labels are Simplified Chinese with a small English line. The status line appears only when something is wrong. Data from `/api/public/tv` and `/api/news`. Design: [`docs/superpowers/specs/2026-11-08-tv-idle-screen-design.md`](docs/superpowers/specs/2026-11-08-tv-idle-screen-design.md).
 - **Owner at `/admin/`:** everything described below, behind the admin login.
 
@@ -250,7 +266,7 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 
 - **Where it lives:** `/volume1/docker/admin-auth/auth.json` (mode 600, not in git). Home mounts the folder read-write; Mission Control and Netwatch read-only. The services notice a change straight away, with no restart.
 - **Changing it:** Settings → Account. If the password is forgotten: `python3 scripts/set-admin-password.py | ssh <user>@192.168.1.14 'cat > /volume1/docker/admin-auth/auth.json; chmod 600 /volume1/docker/admin-auth/auth.json'`. That logs every device out.
-- **Sign-in:** the password, or a **passkey** (Face ID / Touch ID) with *Sign in with passkey* on the login dialog. The password stays as the fallback.
+- **Sign-in:** the password, or a **passkey** (Face ID / Touch ID) with *Log in with passkey* on the login dialog. The password stays as the fallback.
 - **Passkeys:** added and removed in Home → Settings → Account (only over HTTPS). They are stored in `admin-auth/passkeys.json` (mode 600, not in git, written by Home only) and work for all three services. Home needs the `cryptography` package for this (pinned in its `Dockerfile`).
 - **Sessions:** 30 days with "remember", otherwise 12 hours or until the browser closes. Cookies are per hostname, so the LAN address and the Tailscale name each need their own login. Over HTTPS the cookie gets the `Secure` flag.
 - **Wrong passwords:** after 5 failures from one address, wait 30 s, doubling up to 15 min. Behind Caddy the address is the real client (the last `X-Forwarded-For` entry).
@@ -258,25 +274,25 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 
 **Owner's page layout.** Desktop fits one screen; phones stack and scroll.
 
-- **Header:** greeting by time of day, plus date and time, and **Log out**.
-- **Needs attention:** one card per alert in a row at the top, in priority order: urgent, urgent but acknowledged (kept as a red banner card while the problem lasts), warning, resolved. With nothing to report it reads *All quiet on the NAS*.
-  - Each card has ✕ to dismiss and a link to the right app.
-  - Dismissals are stored on the NAS, so they sync across devices.
-- **News:** a two-card flashcard carousel (one card on phones).
-  - ← → buttons, the plain keyboard arrows or a swipe move **one card per step**. Alt/Ctrl/Shift+arrows are left to the browser.
-  - Filter: All / Tech / Markets / Discoveries / **Opened** (stories whose link you opened, last 30 days).
-  - Each card shows the feed's own summary and a *Read more ↗* link.
-- **Just arrived:** episodes finished in the last 48 h, plus anything downloading (progress, time left, *stalled*), read from qBittorrent.
-- **Right rail:** CPU, memory, temperature, free space, qBittorrent, AdGuard and Speedtest. Each one opens Mission Control at the matching chart or card; Mission Control itself is reached from the dock (no duplicate link).
-- **Dock:** the same apps as Mission Control's dock, plus Mission Control itself.
+- **Header:** greeting, date and time, **Open or search** and **Settings** (logging out is in Settings → Account).
+- **Open or search** (`/` or Ctrl+K, [`quick.js`](stacks/home/static/admin/quick.js)): type part of a name or a word for what you want ("password", "internet", Italian words too) and press Enter. It finds apps, Settings pages and the TV channels; the last row searches the text of the documents in Paperless.
+- **Alerts:** one card each, in priority order: urgent, urgent but seen (stays red while the problem lasts), warning, solved. With nothing to report it is one line, "Everything is working"; if a source can't be read, the line names it instead of claiming all is well.
+  - A card says what happened, what to do, and has one button to the app where it is fixed: Dockge for our own apps, UGOS for disks, space and the apps installed from UGOS.
+  - **Hide** takes it away, with 6 seconds to undo. Hidden alerts are stored on the NAS, so they are hidden on every device.
+- **News:** pages of six cards (fewer on smaller screens, one on phones). The arrows, the ← → keys or a swipe turn the page; Alt/Ctrl/Shift+arrows are left to the browser.
+  - Filter: All / Tech / Markets / Discoveries / **Opened** (stories you opened, last 30 days).
+  - The whole card opens the story. It shows the feed's own summary.
+- **New episodes:** finished in the last 48 h, plus anything downloading (progress, time left, *stuck*), read from qBittorrent.
+- **NAS numbers (right):** processor, memory, temperature, free space, upload, ads blocked, internet speed. Each one opens Mission Control at the matching chart or card; Mission Control itself is reached from the dock (no duplicate link).
+- **Dock:** the same apps as Mission Control's dock. Home and Mission Control open in the same tab, the other apps in a new one. Resting the pointer on an icon says what the app is for (`ABOUT` in [`settings.py`](stacks/home/settings.py)).
 
-**Settings** (`/admin/settings`, behind the admin login). Design: [`docs/superpowers/specs/2026-11-07-admin-settings-design.md`](docs/superpowers/specs/2026-11-07-admin-settings-design.md). Every change saves at once.
+**Settings** (`/admin/settings`, behind the admin login). Design: [`docs/superpowers/specs/2026-11-07-admin-settings-design.md`](docs/superpowers/specs/2026-11-07-admin-settings-design.md). Every change saves at once; anything that removes something asks first.
 
-- **News feeds:** switch on or off, add by address + topic + language (the NAS test-fetches it first), or remove.
-- **Alert rules:** the numbers in the table below, and phone notifications on or off. The switch covers Home and Netwatch; Uptime Kuma has its own notification settings.
-- **Services & dock:** what appears, and in what order, in the dock (shared with Mission Control), the Home rail and the Mission Control cards. A new container appears under "New", switched off: name and port are filled in where Docker makes them clear, otherwise the row asks.
-- **Apps:** links into each app's own settings and UGOS.
-- **Account:** change the password (other devices are logged out), or log out everywhere.
+- **Apps:** one switch per app for the dock (shared with Mission Control). **Change order** shows only the dock, with rows to drag or move with arrows. A new container appears under "New on the NAS" with **Add to dock**; if Docker doesn't make its port clear, the row asks. One whose container is gone leaves the list by itself. **Ignore** moves it to a closed "Ignored" list, from which it can be brought back. Apps with their own settings link to them.
+- **Alerts:** the numbers in the table below, and phone notifications on or off. The switch covers Home and Netwatch; Uptime Kuma has its own notification settings.
+- **Numbers:** which numbers Home and Mission Control show, and in what order.
+- **News:** switch sources on or off, add one by address + topic + language (the NAS test-fetches it first), or remove it.
+- **Account:** change the password (other devices are logged out), passkeys, log out here or everywhere.
 - **Where it's stored:** `home/data/settings.json`, not in git. [`feeds.json`](stacks/home/feeds.json) is only the first-run list. A file that can't be read is renamed `settings.json.bad-<time>`, Home runs on the defaults, and the page says so.
 - **Mission Control and Netwatch** read the dock, cards and phone switch from Home's `/api/internal/layout`, which only answers this machine. If Home is down, they use their built-in defaults, and Netwatch keeps alerting.
 
@@ -287,8 +303,8 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 | **Urgent** (full-screen takeover + ntfy push "URGENT: …") | an inbound attack lasting ≥ 3 min (Netwatch); a service down > 2 min (Uptime Kuma); RAID degraded; a drive failing SMART; a container restarting ≥ 3 times in 10 min |
 | Normal (pinned) | a service down for less than 2 min; an outgoing connection to a flagged address; free space < 15 %; the last speed test < 50 % of the 30-day median; a drive above 50 °C |
 
-- Incidents clear themselves and stay listed as *resolved* for 24 h. If the same problem comes back, it alerts again.
-- **Acknowledge** closes the takeover on every device; the item stays pinned while the problem lasts. One push is sent per incident.
+- Incidents clear themselves and stay listed as *solved* for 24 h. If the same problem comes back, it alerts again.
+- **Got it**, or opening the app that fixes it, closes the takeover on every device; the item stays pinned while the problem lasts. One push is sent per incident.
 - Uptime Kuma and Netwatch keep sending their own alerts.
 
 **News feeds:** managed in Settings. The first-run list, [`feeds.json`](stacks/home/feeds.json), holds 11 English and Italian sources: The Verge, TechCrunch, Ars Technica, MIT Technology Review, Wired Italia, DDay.it, Il Sole 24 Ore (Tecnologia and Finanza), CNBC (Markets and Technology) and ScienceDaily.
@@ -368,9 +384,9 @@ A one-screen page for "what happened?": every chart opens on the last 24 h and g
 
 **Layout** (desktop never scrolls; phones stack and scroll):
 
-- **Main flow (left):** the selected metric large (value, "avg · peak at HH:MM", 1H/24H/1W/1M/1Y), a big chart (hover reads any moment in the header line, no floating tooltip), five metric tiles (Processor, Memory, Temperatures, Disk I/O, Network: click one to chart it) and a one-line disks strip (RAID 1, Disk 1, Disk 2, NVMe: health dot + temperature, details on hover/click).
+- **Main flow (left):** the selected metric large (value, "Average … · highest … at HH:MM", 1H/24H/1W/1M/1Y), a big chart (hover reads any moment in the header line, no floating tooltip), five metric tiles (Processor, Memory, Temperatures, Disk activity, Network: click one to chart it) and a one-line disks strip (RAID 1, Disk 1, Disk 2, NVMe: health dot + temperature, details on hover/click).
 - **Rail (right):** qBittorrent, AdGuard, Speedtest, Tailscale and Connections cards, one key number each. **Every card expands** over the main flow (grows out of the card; ✕, Esc or clicking the card again closes it; another card swaps in place). Connections expands into a draggable 3D globe of Netwatch's connections (red = flagged).
-- **Dock (bottom):** the same apps as Homepage's dock plus Homepage itself; icons are stored in `web/static/icons/` (no CDN). Links use the address the page was opened with, so they also work over Tailscale.
+- **Dock (bottom):** the same apps as Home's dock, with Home opening in the same tab; icons are stored in `web/static/icons/` (no CDN), so an app added to the seed list in Home needs its icon in both folders. Links use the address the page was opened with, so they also work over Tailscale.
 - Each expanded card has an **Open … ↗** button to the service's own web UI (Tailscale opens its admin console, Connections opens Netwatch).
 - The globe merges connections to the same place (0.5° grid) into one arc, draws past connections as plain lines and only live/flagged ones as tubes, and pauses the rail preview while the big globe is open, to keep zooming smooth.
 - The view lives in the URL (`#temps/1W`, `#card=adguard/24H`), so a reload or a bookmark keeps it.
@@ -482,7 +498,7 @@ Root-only tasks:
 | Area | State |
 |---|---|
 | Exposure | No automatic port forwards (UPnP silent). Remote access only through Tailscale, which needs your account; nothing is opened on the router. |
-| Logins | AdGuard, qBittorrent, Uptime Kuma, Dockge, AutoBangumi and Speedtest Tracker each have their own admin account. Defaults (AutoBangumi `admin/adminadmin`, Speedtest `admin@example.com/password`) must be changed. |
+| Logins | AdGuard, qBittorrent, Uptime Kuma, Dockge, AutoBangumi, Speedtest Tracker and Paperless each have their own admin account. Defaults (AutoBangumi `admin/adminadmin`, Speedtest `admin@example.com/password`) must be changed. |
 | Docker socket | Dockge has full access (root-equivalent). Home and Mission Control only get the read-only proxy (also on `127.0.0.1:2375`, NAS-local). |
 | Home | The guest page and its APIs need no login (LAN + tailnet only). With HTTPS on, the plain-HTTP port 3001 serves only GET/HEAD for `/tv`, `/api/public/tv`, `/api/news` (public view) and `/iptv.m3u`; everything else redirects or is refused. Feed text is reduced to plain text and escaped before display. |
 | Raw disk access | `mc-smartctl-exporter-9633` gets exactly `/dev/sda`, `/dev/sdb`, `/dev/nvme0` with `SYS_RAWIO`/`SYS_ADMIN` to read SMART (approved 2026-11-06). Not privileged. |
@@ -490,6 +506,7 @@ Root-only tasks:
 | Admin login | Home's `/admin/` and APIs, Mission Control and Netwatch refuse without the session cookie (HttpOnly, SameSite=Strict). Admin pages are served over HTTPS (Caddy, certificate from Tailscale) and the session cookie is `Secure`. Plain HTTP on the old ports redirects or refuses, so the password no longer travels in clear. Passkeys (Face ID / Touch ID) sign in without typing the password; the password stays as fallback. Loopback is trusted only for internal calls without `X-Forwarded-*` headers. |
 | Glances | Its own password (`glances/data/glances.pwd`, a hash, not in git). `/api/4/status` (version only), `/docs` and `/openapi.json` (generic API description) stay open; they hold no system data, and everything else answers 401. |
 | Secrets | `.env` files and app data are never committed. See `.gitignore` and the `.env.example` files. |
+| Paperless | Own login, sign-ups off, HTTPS only (it listens on `127.0.0.1:8010`). The folder is readable only by the owner. AI features are off: no document leaves the NAS. |
 | Runs as root | The UGREEN qBittorrent app uses `PUID=0`/`PGID=0`. |
 | Monitoring | Uptime Kuma (service up/down → ntfy), Netwatch (attacker or unexpected-inbound flags → ntfy), Mission Control (history, SMART health). |
 | Backup | **None off-site** (paid cloud dropped, #7). RAID 1 covers one failed disk; UGOS btrfs snapshots (read-only, admin-only to delete) cover deletion and ransomware coming through a share; `scripts/nas-check.sh` monthly for silent corruption. Theft, fire or an attacker with UGOS admin are not covered. The SSD cache is `writethrough`, so losing the NVMe loses no data. |
@@ -507,6 +524,21 @@ Known limits of HTTPS:
 The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/issues)**: planned features, operations (off-site backup, checks after app updates), wishlist items and the small fixes deferred from code reviews.
 
 ## 12. Changelog
+
+**2026-12-23**
+
+- **Simpler pages** (Home, Settings, TV channels, Mission Control):
+  - **Open or search:** `/` opens any app or setting by name and searches the documents.
+  - **Alerts** say what to do and have one button to the app that fixes it. Hiding one can be undone.
+  - **News** shows six stories instead of two, and turns a page at a time.
+  - **Settings** is regrouped into Apps, Alerts, Numbers, News and Account, with one switch per row, and ordering in its own mode.
+  - **TV channels** has the playlist address with a copy button and filters by state.
+  - Plain words instead of technical ones, the same on every page.
+- **Fixed:** the Paperless icon was missing in Mission Control's dock and nearly invisible in Home's. Containers being recreated by Docker (`<12 hex digits>_name`) no longer appear in Settings as new apps, and neither do one-off containers that are gone.
+- **AdGuard:** rate limit removed and cache enlarged (4 → 64 MB, optimistic). The default limit was shared by the whole home and dropped lookups during bursts; 60 parallel lookups went from 40 lost to none.
+- **iPhone backup:** a frozen transfer no longer hangs forever (it blocked the next backups too), and the 30-minute PIN limit really works: the script had stopped recognising the wait after its own log line, and the backup tool ignored the stop signal.
+- **Uptime Kuma:** the "Home" monitor now alerts the phone directly. Home pushes the alerts for every other service, so nothing reported Home itself being down.
+- **Paperless** (:8013): searchable archive of the family documents, in Italian and Chinese, filled with copies of the existing files. HTTPS through Caddy, dock entry on Home, Uptime Kuma monitor, map node, nightly restorable export.
 
 **2026-12-18**
 

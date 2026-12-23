@@ -687,7 +687,7 @@ def layout_view():
     """What the pages need to draw docks, rails and cards. Mission Control gets this without a login: keep it minimal."""
     s = STORE.get()
     fields = ("id", "name", "icon", "mono", "port", "scheme")
-    return {"dock": [{k: x[k] for k in fields} for x in s["services"] if x["on_dock"]],
+    return {"dock": [{**{k: x[k] for k in fields}, "about": settings.ABOUT.get(x["id"], "")} for x in s["services"] if x["on_dock"]],
             "rail": s["rail"], "cards": s["cards"], "push": s["alerts"]["push"]}
 
 
@@ -700,11 +700,11 @@ DEMO = {"id": "demo", "level": "urgent", "title": "Possible intrusion",
         "app": "netwatch", "since": 0, "resolved": False, "acked": False}
 DEMO_MANY = [  # ?demo=many: preview several cards in priority order (never stored, never pushed)
     {**DEMO, "id": "demo-1", "since": time.time() - 200},
-    {"id": "demo-2", "level": "urgent", "title": "AdGuard is down", "detail": "Uptime Kuma reports it unreachable (demo)",
-     "app": "kuma", "since": time.time() - 900, "resolved": False, "acked": True},
-    {"id": "demo-3", "level": "normal", "title": "Free space low", "detail": "12% free on the RAID volume (demo)",
-     "app": "mission", "since": time.time() - 7200, "resolved": False, "acked": False},
-    {"id": "demo-4", "level": "normal", "title": "Slow internet", "detail": "Last speed test 310 Mb/s, usually 930 Mb/s (demo)",
+    {"id": "demo-2", "level": "urgent", "title": "AdGuard is down", "detail": "It stopped answering. A restart usually fixes it. (demo)",
+     "app": "dockge", "since": time.time() - 900, "resolved": False, "acked": True},
+    {"id": "demo-3", "level": "normal", "title": "Free space low", "detail": "12% left. Delete files you no longer need. (demo)",
+     "app": "ugos", "since": time.time() - 7200, "resolved": False, "acked": False},
+    {"id": "demo-4", "level": "normal", "title": "Slow internet", "detail": "310 Mb/s in the last test, usually 930. Test again to be sure. (demo)",
      "app": "speedtest", "since": time.time() - 3 * 3600, "resolved": True, "acked": False},
 ]
 
@@ -866,6 +866,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/settings":
             view = STORE.get()
             del view["known_containers"]
+            for x in view["services"]:
+                x["about"] = settings.ABOUT.get(x["id"], "")
             return self.json({**view, "problem": STORE.problem})
         if path == "/api/attention":
             data = {**LATEST["attention"], "push": alert_rules()["push"]}

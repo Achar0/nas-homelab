@@ -14,6 +14,8 @@ DEFAULT_RULES = {"free_pct": 15, "service_down_min": 2, "intrusion_min": 3, "hot
 PUSH_COOLDOWN = 3600           # the same problem pushes at most once an hour (flapping services)
 PUSH_CAP_PER_HOUR = 10         # and never more than 10 urgent pushes an hour in total (scans from many IPs)
 LEVELS = {"urgent": 0, "normal": 1}
+UGOS_APPS = ("qbittorrent", "theater", "firefox", "dockge")   # restarted from UGOS: Dockge doesn't manage these (or itself)
+DRIVES = {"sda": "Disk 1", "sdb": "Disk 2", "nvme0": "NVMe"}   # the names Mission Control shows
 
 
 def _cond(cid, src, level, title, detail, app, since=None, urgent_after=None, live=True):
@@ -45,39 +47,46 @@ def _netwatch(nw, now, rules):
 
 
 def _kuma(kuma, now, rules):
-    return [_cond(f"kuma-down:{name}", "kuma", "normal", f"{name} is down", "Uptime Kuma reports it unreachable",
-                  "kuma", urgent_after=rules["service_down_min"] * 60)
+    # `app` is where it can be fixed, not who noticed
+    return [_cond(f"kuma-down:{name}", "kuma", "normal", f"{name} is down", "It stopped answering. A restart usually fixes it.",
+                  "ugos" if any(a in name.lower() for a in UGOS_APPS) else "dockge", urgent_after=rules["service_down_min"] * 60)
             for name, status in kuma.items() if status == 0]
+
+
+def _drive(dev):
+    return DRIVES.get(dev, f"Drive {dev}")
 
 
 def _prom(p, now, rules):
     out = []
     if p.get("md_active") is not None and p.get("md_required") and p["md_active"] < p["md_required"]:
         out.append(_cond("raid", "prom", "urgent", "RAID degraded",
-                         f"{p['md_active']} of {p['md_required']} drives active", "mission"))
+                         f"Only {p['md_active']} of {p['md_required']} drives is working. Your files are still there: replace the broken drive soon.", "ugos"))
     for dev, ok in (p.get("smart_status") or {}).items():
         if ok == 0:
-            out.append(_cond(f"smart:{dev}", "prom", "urgent", f"Drive {dev} failing", "SMART health check failed", "mission"))
+            out.append(_cond(f"smart:{dev}", "prom", "urgent", f"{_drive(dev)} is failing",
+                             "Its own health check failed. Back up what matters, then replace it.", "ugos"))
     for dev, t in (p.get("drive_temp") or {}).items():
         if t is not None and t > rules["hot_c"]:
-            out.append(_cond(f"hot:{dev}", "prom", "normal", f"Drive {dev} running hot", f"{round(t)} °C", "mission"))
+            out.append(_cond(f"hot:{dev}", "prom", "normal", f"{_drive(dev)} is running hot",
+                             f"{round(t)} °C. Check that the fan turns and nothing blocks the air.", "mission"))
     if p.get("free_ratio") is not None and p["free_ratio"] * 100 < rules["free_pct"]:
-        out.append(_cond("space", "prom", "normal", "Free space low", f"{round(p['free_ratio'] * 100)}% free on the RAID volume", "mission"))
+        out.append(_cond("space", "prom", "normal", "Free space low", f"{round(p['free_ratio'] * 100)}% left. Delete files you no longer need.", "ugos"))
     last, med = p.get("speed_last"), p.get("speed_median")
     if last and med and last < rules["slow_pct"] / 100 * med:
         out.append(_cond("speed", "prom", "normal", "Slow internet",
-                         f"Last speed test {round(last / 1e6)} Mb/s, usually {round(med / 1e6)} Mb/s", "speedtest"))
+                         f"{round(last / 1e6)} Mb/s in the last test, usually {round(med / 1e6)}. Test again to be sure.", "speedtest"))
     return out
 
 
 def _restarts(r, now, rules):
-    return [_cond(f"restarts:{name}", "docker", "urgent", f"{name} keeps restarting", f"{n} restarts in 10 min", "dockge")
+    return [_cond(f"restarts:{name}", "docker", "urgent", f"{name} keeps restarting", f"{n} restarts in 10 minutes. Its log says why.", "dockge")
             for name, n in r.items() if n >= 3]
 
 
 def _missing(ab, now, rules):
     return [_cond(f"missing:{m['show']} {m['episode']}", "ab", "normal", "Episode not downloaded",
-                  f"{m['show']} {m['episode']} appeared in the feed but hasn't downloaded", "qbittorrent")
+                  f"{m['show']} {m['episode']} is out but hasn't downloaded.", "qbittorrent")
             for m in ab]
 
 

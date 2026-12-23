@@ -11,7 +11,7 @@
 //   onFail    what the user notices when this node fails
 
 window.HOMELAB = {
-  reviewed: "2026-12-18",
+  reviewed: "2026-12-23",
   repo: "https://github.com/Achar0/nas-homelab",
 
   // Sections, by grid columns/rows. Each is drawn as its own panel; part: "nas" sits under the NAS title.
@@ -20,7 +20,7 @@ window.HOMELAB = {
     { id: "lan", label: "Home network", c0: 1, c1: 1, r0: 1, r1: 4 },
     { id: "edge", label: "Edge", c0: 2, c1: 2, r0: 0, r1: 2, part: "nas" },
     { id: "apps", label: "Own apps", c0: 3, c1: 3, r0: 0, r1: 3, part: "nas" },
-    { id: "media", label: "Media", c0: 4, c1: 4, r0: 0, r1: 2, part: "nas" },
+    { id: "media", label: "Media & documents", c0: 4, c1: 4, r0: 0, r1: 3, part: "nas" },
     { id: "ops", label: "Monitoring & ops", c0: 5, c1: 5, r0: 0, r1: 4, part: "nas" },
     { id: "storage", label: "Storage · /volume1 btrfs", c0: 2, c1: 5, r0: 5, r1: 6, part: "nas" },
   ],
@@ -87,7 +87,7 @@ window.HOMELAB = {
     {
       id: "caddy", label: "Caddy", sub: "HTTPS · Tailscale cert", icon: "lock", col: 2, row: 1,
       needs: ["nas"], soft: ["tailscale"],
-      facts: { "Ports": ":3443 Home · :8843 Mission Control · :8793 Netwatch · :9943 UGOS", "Certificate": "Tailscale CA via tailscaled socket", "Redirects": "disabled; apps redirect themselves" },
+      facts: { "Ports": ":3443 Home · :8843 Mission Control · :8793 Netwatch · :8013 Paperless · :9943 UGOS", "Certificate": "Tailscale CA via tailscaled socket", "Redirects": "disabled; apps redirect themselves" },
       notes: [
         "Proxies to the apps on 127.0.0.1 and always adds X-Forwarded-*, so proxied requests never count as internal loopback.",
         "UGOS (:9943) goes to its own 127.0.0.1:9443 with tls_insecure_skip_verify; the browser only sees the Tailscale certificate.",
@@ -156,6 +156,14 @@ window.HOMELAB = {
       facts: { "Libraries": "电影 · 电视剧 · 番剧", "Rescan": "live on file moves", "Pinning": "tvshow.nfo with TMDB id", "Fallback": "https://192.168.1.14:9443 (self-signed)" },
       notes: ["Takes the show title from file names: rename to Season NN/<Show> SNNEMM.ext through qBittorrent."],
       onFail: "Media library unavailable on TV and phones.",
+    },
+
+    {
+      id: "paperless", label: "Paperless", sub: "documents · :8013", icon: "doc", col: 4, row: 3,
+      needs: ["nas", "volume", "caddy"], soft: ["internet"],
+      facts: { "Search": "full text, Italian · Chinese · English", "Inbox": "consume/<tag>/, copies only", "Backup": "nightly export, restorable", "Limits": "1.5 GB RAM, 2 cores" },
+      notes: ["Listens on 127.0.0.1:8010; Caddy is the only way in.", "Holds copies: the original folders are never mounted."],
+      onFail: "The archive can't be searched. The original files are still in their shared folders.",
     },
 
     // Monitoring & ops
@@ -258,6 +266,7 @@ window.HOMELAB = {
     { a: "caddy", b: "netwatch", type: "https" },
     { a: "caddy", b: "mission", type: "https" },
     { a: "caddy", b: "theater", type: "https", quiet: true },
+    { a: "caddy", b: "paperless", type: "https", quiet: true },
     { a: "tv", b: "home", type: "app", label: "HTTP /tv", quiet: true },
 
     { a: "home", b: "glances", type: "app", quiet: true },
@@ -278,6 +287,7 @@ window.HOMELAB = {
     { a: "qbit", b: "internet", type: "wan", quiet: true, label: "peers" },
     { a: "qbit", b: "volume", type: "storage", label: "/media" },
     { a: "theater", b: "volume", type: "storage" },
+    { a: "paperless", b: "volume", type: "storage", quiet: true },
     { a: "tv", b: "theater", type: "app", quiet: true },
     { a: "kuma", b: "home", type: "app" },
     { a: "kuma", b: "internet", type: "push", quiet: true, label: "ntfy" },

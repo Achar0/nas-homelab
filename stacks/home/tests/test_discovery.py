@@ -87,6 +87,7 @@ class Scan(unittest.TestCase):
     def test_gone_or_stopped_marked_not_running(self):
         cfg = scanned("thing-9000")
         discovery.apply(cfg, [c("thing-9000"), c("late-9001")])
+        row(cfg, "late-9001")["state"] = "known"
         self.assertTrue(discovery.apply(cfg, [c("thing-9000")]))
         self.assertFalse(row(cfg, "late-9001")["running"])
         self.assertTrue(discovery.apply(cfg, [c("thing-9000"), c("late-9001")]))
@@ -121,6 +122,43 @@ class Scan(unittest.TestCase):
         self.assertFalse(any(s["container"] == "thing-9000" for s in cfg["services"]))
         discovery.apply(cfg, [c("thing-9000")])
         self.assertEqual(row(cfg, "thing-9000")["state"], "new")
+
+    def test_name_docker_gives_while_recreating_is_not_a_new_app(self):
+        cfg = scanned("home-3001")
+        self.assertFalse(discovery.apply(cfg, [c("home-3001"), c("0a1b2c3d4e5f_home-3001")]))
+        self.assertFalse(any("0a1b2c3d4e5f" in (s["container"] or "") for s in cfg["services"]))
+
+    def test_old_recreate_leftovers_are_cleaned_up(self):
+        cfg = scanned("home-3001")
+        for state, name in (("new", "0a1b2c3d4e5f_home-3001"), ("ignored", "ffffffffffff_caddy"), ("known", "aaaaaaaaaaaa_kept")):
+            cfg["services"].append({**settings.service(f"c-{name}", name[:40], settings.PLAIN_ICON, True, 3001, name, on_dock=False), "state": state})
+            cfg["known_containers"].append(name)
+        self.assertTrue(discovery.apply(cfg, [c("home-3001")]))
+        left = [s["container"] for s in cfg["services"] if s["container"] and "_" in s["container"]]
+        self.assertEqual(left, ["aaaaaaaaaaaa_kept"])   # a row the owner put on the dock is theirs to remove
+        self.assertNotIn("0a1b2c3d4e5f_home-3001", cfg["known_containers"])
+
+    def test_new_app_that_vanished_leaves_the_list_by_itself(self):
+        cfg = scanned("old")
+        discovery.apply(cfg, [c("old"), c("happy_example")])   # a one-off docker run
+        self.assertTrue(discovery.apply(cfg, [c("old")]))
+        self.assertFalse(any(s["container"] == "happy_example" for s in cfg["services"]))
+        discovery.apply(cfg, [c("old"), c("happy_example")])
+        self.assertEqual(row(cfg, "happy_example")["state"], "new")   # still noticed if it returns
+
+    def test_new_app_that_is_only_stopped_stays(self):
+        cfg = scanned("old")
+        discovery.apply(cfg, [c("old"), c("thing")])
+        discovery.apply(cfg, [c("old"), c("thing", state="exited")])
+        self.assertFalse(row(cfg, "thing")["running"])
+
+    def test_settled_apps_stay_when_their_container_is_gone(self):
+        for state in ("known", "ignored"):
+            cfg = scanned("old")
+            discovery.apply(cfg, [c("old"), c("thing")])
+            row(cfg, "thing")["state"] = state
+            discovery.apply(cfg, [c("old")])
+            self.assertFalse(row(cfg, "thing")["running"])
 
     def test_long_name_stays_valid(self):
         cfg = scanned()

@@ -1,38 +1,54 @@
-// Home page: attention (+ urgent takeover), news carousel, arrivals, compact Mission Control, dock.
-import { esc, formatAgo, greeting, fmtTB, fmtMbps, applyLayout } from "../lib.js";
+// Home page: attention (+ urgent takeover), news carousel, new episodes, numbers from Mission Control, dock.
+import { esc, formatAgo, greeting, fmtTB, fmtMbps, applyLayout, pageLink, quietLine, NUMBER_NAMES } from "../lib.js";
 import { mountNews } from "../news.js";
+import { mountQuick } from "./quick.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 if (params.has("static")) document.documentElement.classList.add("static");   // headless screenshots
 const DEMO = ["urgent", "many"].includes(params.get("demo")) ? `?demo=${params.get("demo")}` : "";
-const host = location.hostname;
-// On HTTPS pages, our own apps are linked on their HTTPS port (Home 3443, Mission Control 8843, Netwatch 8793)
-const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793 };
-const at = (port, scheme = "http") =>
-  location.protocol === "https:" && HTTPS_PORTS[port] ? `https://${host}:${HTTPS_PORTS[port]}` : `${scheme}://${host}:${port}`;
+const at = (port, scheme) => pageLink(location, port, scheme).href;
 
+// Where an alert can be dealt with (the server picks which one)
 const APPS = {
-  netwatch: { name: "Netwatch", href: at(8790) },
-  kuma: { name: "Uptime Kuma", href: at(3002) },
-  mission: { name: "Mission Control", href: at(8800) },
-  speedtest: { name: "Speedtest", href: at(8765) },
-  dockge: { name: "Dockge", href: at(5001) },
-  qbittorrent: { name: "qBittorrent", href: at(8888) },
+  netwatch: { name: "Netwatch", port: 8790 },
+  mission: { name: "Mission Control", port: 8800 },
+  speedtest: { name: "Speedtest", port: 8765 },
+  dockge: { name: "Dockge", port: 5001 },
+  qbittorrent: { name: "qBittorrent", port: 8888 },
+  ugos: { name: "UGOS", port: 9443, scheme: "https" },
 };
 
+// Shown until the dock chosen in Settings arrives, or if it can't be read
 const DOCK = [
-  { name: "Mission Control", icon: "mdi-monitor-dashboard.svg", mono: true, href: at(8800) },
-  { name: "AdGuard", icon: "adguard-home.svg", href: at(8080) },
-  { name: "qBittorrent", icon: "qbittorrent.svg", href: at(8888) },
-  { name: "AutoBangumi", icon: "mdi-television-classic.svg", mono: true, href: at(7892) },
-  { name: "Speedtest", icon: "speedtest-tracker.svg", href: at(8765) },
-  { name: "Uptime Kuma", icon: "uptime-kuma.svg", href: at(3002) },
-  { name: "Dockge", icon: "dockge.svg", href: at(5001) },
-  { name: "Netwatch", icon: "mdi-earth.svg", mono: true, href: at(8790) },
-  { name: "Glances", icon: "glances.svg", href: at(61208) },
-  { name: "UGOS", icon: "mdi-nas.svg", mono: true, href: at(9443, "https") },
+  { id: "mission", name: "Mission Control", icon: "mdi-monitor-dashboard.svg", mono: true, port: 8800 },
+  { id: "adguard", name: "AdGuard", icon: "adguard-home.svg", port: 8080 },
+  { id: "qbittorrent", name: "qBittorrent", icon: "qbittorrent.svg", port: 8888 },
+  { id: "dockge", name: "Dockge", icon: "dockge.svg", port: 5001 },
+  { id: "ugos", name: "UGOS", icon: "mdi-nas.svg", mono: true, port: 9443, scheme: "https" },
 ];
+
+// Attributes of a link: our own pages in this tab, other apps beside it
+function linkAttrs(port, scheme, path = "") {
+  const l = pageLink(location, port, scheme);
+  return `href="${esc(l.href + path)}"${l.same ? "" : ' target="_blank" rel="noopener"'}`;
+}
+
+const UNDO_MS = 6000;       // how long a hidden alert can be brought back
+let toastTimer;
+function toast(text, action) {
+  const t = $("toast");
+  t.textContent = text;
+  if (action) {
+    const b = document.createElement("button");
+    b.textContent = action.label;
+    b.onclick = () => { t.hidden = true; action.run(); };
+    t.append(b);
+  }
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, action ? UNDO_MS : 4000);
+}
 
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
@@ -50,40 +66,64 @@ function renderHello() {
 }
 
 // ---------- attention: one card per alert, highest priority first ----------
+// A card says what happened, what to do, and has one button that goes where you can do it.
 let ackedLocally = new Set();
-const LABEL = (it) => it.resolved ? "Resolved" : it.level === "urgent" ? (it.acked ? "Urgent · acknowledged" : "Urgent") : "Warning";
+let shown = null;             // the last answer from the NAS
+const hiding = new Map();     // id -> timer. Hidden here at once; the NAS is told when Undo runs out
+const LABEL = (it) => it.resolved ? "Solved" : it.level === "urgent" ? (it.acked ? "Urgent · seen" : "Urgent") : "Warning";
 
 function attCard(it) {
-  const app = APPS[it.app];
+  const app = it.resolved ? null : APPS[it.app];
   const cls = it.resolved ? "resolved" : it.level === "urgent" ? (it.acked ? "urgent acked" : "urgent") : "normal";
   return `<article class="att ${cls}">
-    <header><span class="lvl">${LABEL(it)}</span><span class="when">${esc(it.resolved ? "" : formatAgo(it.since))}</span>
-      <button class="x" data-id="${esc(it.id)}" aria-label="Dismiss">✕</button></header>
+    <header><span class="lvl">${LABEL(it)}</span><span class="when">${esc(it.resolved ? "" : formatAgo(it.since))}</span></header>
     <b>${esc(it.title)}</b>
-    <p>${esc(it.detail)}</p>
-    ${app ? `<a href="${app.href}" target="_blank" rel="noopener">Open ${esc(app.name)} ↗</a>` : ""}
+    <p>${it.resolved ? "Fine again. This note leaves by itself within a day." : esc(it.detail)}</p>
+    <footer>${app ? `<a class="act" ${linkAttrs(app.port, app.scheme)}>Open ${esc(app.name)}${pageLink(location, app.port).same ? "" : " ↗"}</a>` : ""}
+      <button class="hide" data-id="${esc(it.id)}" data-title="${esc(it.title)}" aria-label="Hide: ${esc(it.title)}">Hide</button></footer>
   </article>`;
+}
+
+function drawAttention() {
+  const items = (shown?.items || []).filter((i) => !hiding.has(i.id)).map((i) => (ackedLocally.has(i.id) ? { ...i, acked: true } : i));
+  const el = $("attention");
+  el.classList.toggle("single", items.length === 1);
+  const quiet = quietLine(shown);
+  const html = items.length ? items.map(attCard).join("")
+    : `<p class="quiet"><span class="dot${quiet.ok ? "" : " unsure"}"></span>${esc(quiet.text)}</p>`;
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }   // same content: leave focus and screen readers alone
 }
 
 async function refreshAttention() {
   let data;
-  try { data = await getJSON("/api/attention" + DEMO); } catch { return; }
-  const items = (data.items || []).map((i) => (ackedLocally.has(i.id) ? { ...i, acked: true } : i));
-  const el = $("attention");
-  el.classList.toggle("single", items.length === 1);
-  el.innerHTML = items.length ? items.map(attCard).join("")
-    : `<p class="quiet"><span class="dot"></span>All quiet on the NAS</p>`;
+  try { data = await getJSON("/api/attention" + DEMO); } catch {
+    if (!shown?.items?.length) shown = null;   // known problems stay on screen; "all is well" doesn't
+    return drawAttention();
+  }
+  shown = data;
+  drawAttention();
   document.querySelector("#takeover .t-note").hidden = data.push === false;   // only say it if it's true
-  showTakeover(data.urgent);
+  showTakeover(hiding.has(data.urgent?.id) ? null : data.urgent);
 }
 
-$("attention").addEventListener("click", async (e) => {
-  const b = e.target.closest("button.x");
+const tellHidden = (id, opts) => fetch(`/api/attention/${encodeURIComponent(id)}/dismiss`, { method: "POST", ...opts });
+
+$("attention").addEventListener("click", (e) => {
+  const b = e.target.closest("button.hide");
   if (!b) return;
-  b.closest(".att").remove();
-  if (!b.dataset.id.startsWith("demo")) await fetch(`/api/attention/${encodeURIComponent(b.dataset.id)}/dismiss`, { method: "POST" }).catch(() => {});
-  refreshAttention();
+  const { id } = b.dataset;
+  hiding.set(id, setTimeout(async () => {
+    const ok = id.startsWith("demo") || (await tellHidden(id).catch(() => null))?.ok;
+    await refreshAttention();
+    if (!id.startsWith("demo")) hiding.delete(id);
+    if (!ok) toast("Couldn't hide it. Try again.");
+    drawAttention();
+  }, UNDO_MS));
+  drawAttention();
+  toast("Hidden, unless it happens again.", { label: "Undo", run: () => { clearTimeout(hiding.get(id)); hiding.delete(id); drawAttention(); } });
 });
+// Leaving the page before Undo runs out: tell the NAS now
+addEventListener("pagehide", () => { for (const id of hiding.keys()) if (!id.startsWith("demo")) tellHidden(id, { keepalive: true }).catch(() => {}); });
 
 // ---------- takeover ----------
 let takeoverId = null;
@@ -96,18 +136,20 @@ function showTakeover(urgent) {
   $("t-detail").textContent = urgent.detail;
   const app = APPS[urgent.app];
   $("t-open").hidden = !app;
-  if (app) { $("t-open").href = app.href; $("t-open").textContent = `Open ${app.name}`; }
+  if (app) { $("t-open").href = at(app.port, app.scheme); $("t-open").textContent = `Open ${app.name}`; }
   t.hidden = false;
-  $("t-ack").focus();
+  (app ? $("t-open") : $("t-ack")).focus();
 }
-$("t-ack").addEventListener("click", async () => {
+async function closeTakeover() {
   const id = takeoverId;
   ackedLocally.add(id);
   $("takeover").hidden = true;
   takeoverId = null;
   if (!id.startsWith("demo")) await fetch(`/api/attention/${encodeURIComponent(id)}/ack`, { method: "POST" }).catch(() => {});
-  refreshAttention();   // it stays as a red banner card while the problem lasts
-});
+  refreshAttention();   // it stays as a red card while the problem lasts
+}
+$("t-ack").addEventListener("click", closeTakeover);
+$("t-open").addEventListener("click", closeTakeover);   // going to fix it means you've seen it
 // keep focus inside the takeover while it's open
 document.addEventListener("keydown", (e) => {
   if ($("takeover").hidden || e.key !== "Tab") return;
@@ -123,7 +165,7 @@ const news = mountNews({
   topics: { all: "All", tech: "Tech", markets: "Markets", discoveries: "Discoveries", opened: "Opened" },
   // remember which stories you actually opened (kept on the NAS, see /api/news?topic=opened)
   onOpen: (id) => navigator.sendBeacon(`/api/news/${encodeURIComponent(id)}/open`),
-  keysBlocked: () => !$("takeover").hidden,
+  keysBlocked: () => !$("takeover").hidden || $("quick").open,
 });
 
 // ---------- arrivals ----------
@@ -131,11 +173,12 @@ async function refreshArrivals() {
   let data;
   try { data = await getJSON("/api/arrivals"); } catch { return; }
   const label = (x) => esc(x.ep ? `${x.show} · ${x.ep}` : x.show);
-  const done = (data.arrived || []).map((a) => `<div class="ep"><b>${label(a)}</b><span>${esc(formatAgo(a.at))}</span></div>`);
-  const dl = (data.downloading || []).map((d) => `<div class="ep ${d.stalled ? "stalled" : ""}"><b>${label(d)}</b>
-    <span>${d.stalled ? "stalled" : d.eta ? `${Math.ceil(d.eta / 60)} min left` : "downloading"} · ${Math.floor(d.progress * 100)}%</span>
-    <div class="bar"><i style="width:${(d.progress * 100).toFixed(1)}%"></i></div></div>`);
-  $("eps").innerHTML = [...done, ...dl].join("") || `<div class="ep none">No new episodes in the last 48 h</div>`;
+  const done = (data.arrived || []).map((a) => `<div class="ep"><b>${label(a)}</b><span>Ready · ${esc(formatAgo(a.at))}</span></div>`);
+  // Still on its way: a click opens qBittorrent, where a stuck one can be looked at
+  const dl = (data.downloading || []).map((d) => `<a class="ep ${d.stalled ? "stalled" : ""}" ${linkAttrs(8888)}><b>${label(d)}</b>
+    <span>${d.stalled ? "Stuck, nobody is sending it" : d.eta ? `${Math.ceil(d.eta / 60)} min left` : "Downloading"} · ${Math.floor(d.progress * 100)}%</span>
+    <div class="bar"><i style="width:${(d.progress * 100).toFixed(1)}%"></i></div></a>`);
+  $("eps").innerHTML = [...done, ...dl].join("") || `<div class="ep none">Nothing new in the last 2 days</div>`;
 }
 
 // ---------- rail: compact Mission Control ----------
@@ -148,34 +191,32 @@ const fmtBytes = (v) => {
 };
 
 const RAIL_DEFAULT = [
-  { id: "cpu", k: "CPU", q: '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[1m])))', f: fmtPct, mc: "#cpu/24H" },
-  { id: "memory", k: "Memory", q: "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)", f: fmtPct, mc: "#mem/24H" },
-  { id: "temperature", k: "Temperature", q: 'node_hwmon_temp_celsius{chip=~".*coretemp.*",sensor="temp1"}', f: (v) => (v === null ? "—" : `${Math.round(v)}°C`), mc: "#temps/24H" },
-  { id: "free", k: "Free space", q: 'node_filesystem_avail_bytes{mountpoint="/volume1"}', f: fmtTB, mc: "" },
+  { id: "cpu", q: '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[1m])))', f: fmtPct, mc: "#cpu/24H" },
+  { id: "memory", q: "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)", f: fmtPct, mc: "#mem/24H" },
+  { id: "temperature", q: 'node_hwmon_temp_celsius{chip=~".*coretemp.*",sensor="temp1"}', f: (v) => (v === null ? "—" : `${Math.round(v)}°C`), mc: "#temps/24H" },
+  { id: "free", q: 'node_filesystem_avail_bytes{mountpoint="/volume1"}', f: fmtTB, mc: "" },
 ];
 const SERVICES_DEFAULT = [
-  { id: "qbittorrent", k: "qBittorrent", s: "upload", q: "mc_qbt_upload_bytes_per_second", f: fmtBytes, mc: "#card=qbittorrent/24H" },
-  { id: "adguard", k: "AdGuard", s: "blocked · 24 h", q: "100 * mc_adguard_blocked_24h / mc_adguard_queries_24h", f: fmtPct, mc: "#card=adguard/24H" },
-  { id: "speedtest", k: "Speedtest", s: "last download", q: "mc_speedtest_download_bits_per_second", f: fmtMbps, mc: "#card=speedtest/24H" },
+  { id: "qbittorrent", s: "qBittorrent, right now", q: "mc_qbt_upload_bytes_per_second", f: fmtBytes, mc: "#card=qbittorrent/24H" },
+  { id: "adguard", s: "of all lookups, last 24 h", q: "100 * mc_adguard_blocked_24h / mc_adguard_queries_24h", f: fmtPct, mc: "#card=adguard/24H" },
+  { id: "speedtest", s: "download, last test", q: "mc_speedtest_download_bits_per_second", f: fmtMbps, mc: "#card=speedtest/24H" },
 ];
 
 let RAIL = RAIL_DEFAULT, SERVICES = SERVICES_DEFAULT;
 
 function buildRail() {
-  const tile = (x, i, grp) => `<a class="tile" href="${at(8800)}/${x.mc}" target="_blank" rel="noopener">
-    <span class="k">${x.k}</span><span class="v" id="r-${grp}${i}">—</span>${x.s ? `<span class="s">${x.s}</span>` : ""}</a>`;
+  const tile = (x, i, grp) => `<a class="tile" ${linkAttrs(8800, "http", `/${x.mc}`)}>
+    <span class="k">${NUMBER_NAMES[x.id]}</span><span class="v" id="r-${grp}${i}">—</span>${x.s ? `<span class="s">${x.s}</span>` : ""}</a>`;
   $("rail").innerHTML = `<h2>NAS</h2><div class="grid2">${RAIL.map((x, i) => tile(x, i, "a")).join("")}</div>` +
     SERVICES.map((x, i) => tile(x, i, "b")).join("") +   // Mission Control itself is in the dock
-    `<a class="tile" href="/admin/iptv.html"><span class="k">IPTV</span><span class="v" id="r-iptv">—</span><span class="s" id="r-iptv-s">channels online</span></a>`;
+    `<a class="tile" href="/admin/iptv.html"><span class="k">TV channels</span><span class="v" id="r-iptv">—</span><span class="s">work right now</span></a>`;
   refreshIptv();
 }
 
-// Online / total as the one key number; lag and offline underneath
 async function refreshIptv() {
   const d = await getJSON("/api/iptv").catch(() => null);
   if (!d?.counts || !$("r-iptv")) return;
-  $("r-iptv").textContent = `${d.counts.online} / ${d.counts.total}`;
-  $("r-iptv-s").textContent = `online · ${d.counts.lag} lag · ${d.counts.offline} offline`;
+  $("r-iptv").textContent = `${d.counts.online} of ${d.counts.total}`;
 }
 
 async function promValue(q) {
@@ -195,7 +236,7 @@ async function refreshRail() {
 // ---------- dock ----------
 function buildDock(apps = DOCK) {
   $("dock").innerHTML = apps.map((a) => `
-    <a class="dock-app" href="${esc(a.href)}" target="_blank" rel="noopener" title="${esc(a.name)}">
+    <a class="dock-app" ${linkAttrs(a.port, a.scheme)} title="${esc(a.about || a.name)}">
       ${a.mono ? `<span class="dock-icon mono" style="--icon:url('../icons/${esc(a.icon)}')"></span>`
                : `<span class="dock-icon"><img src="../icons/${esc(a.icon)}" alt=""></span>`}
       <span class="dock-label">${esc(a.name)}</span></a>`).join("");
@@ -209,14 +250,13 @@ async function applySettings() {
   SERVICES = applyLayout(SERVICES_DEFAULT, layout.rail.services);
   buildRail();
   refreshRail();
-  buildDock(layout.dock.filter((a) => a.id !== "home").map((a) => ({ ...a, href: at(a.port, a.scheme) })));
+  const apps = layout.dock.filter((a) => a.id !== "home");
+  buildDock(apps);
+  quick.setApps(apps);
 }
 
-// ---------- log out ----------
-$("logout").addEventListener("click", async () => {
-  await fetch("/api/logout", { method: "POST" }).catch(() => {});
-  location.href = "/";
-});
+// ---------- open or search ----------
+const quick = mountQuick({ apps: DOCK, blocked: () => !$("takeover").hidden });
 
 // ---------- start ----------
 renderHello(); buildRail(); buildDock();
@@ -227,6 +267,6 @@ every(15000, refreshAttention);
 every(15000, refreshRail);
 every(60000, refreshArrivals);
 every(300000, refreshIptv);
-every(300000, () => news.refresh(true));
+every(300000, () => news.refresh());
 every(30000, renderHello);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshAttention(); refreshRail(); } });

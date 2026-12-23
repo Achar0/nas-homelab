@@ -1,34 +1,39 @@
 // Settings page: every change saves at once through /api/settings/*, then the page redraws from the server.
-import { esc, moveItem } from "/lib.js";
+// One section per thing you'd come here to do; one control per row.
+import { esc, moveItem, pageLink, NUMBER_NAMES } from "/lib.js";
 import { bufToB64url, toCreateOptions, passkeysAvailable } from "/passkey.js";
 
 const $ = (id) => document.getElementById(id);
-// On HTTPS pages, our own apps are linked on their HTTPS port (Home 3443, Mission Control 8843, Netwatch 8793)
-const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793 };
-const at = (port, scheme = "http") =>
-  location.protocol === "https:" && HTTPS_PORTS[port] ? `https://${location.hostname}:${HTTPS_PORTS[port]}` : `${scheme}://${location.hostname}:${port}`;
+const at = (port, scheme) => pageLink(location, port, scheme).href;
 const pane = $("pane");
 
-const SECTIONS = { feeds: "News feeds", alerts: "Alert rules", services: "Services & dock", apps: "Apps", account: "Account" };
+const SECTIONS = { apps: "Apps", alerts: "Alerts", numbers: "Numbers", feeds: "News", account: "Account" };
+const OLD_LINKS = { services: "apps" };   // bookmarks from before the sections were renamed
 const TOPICS = { tech: "Tech", markets: "Markets", discoveries: "Discoveries" };
-const LANGS = { en: "EN", it: "IT" };
+const LANGS = { en: "English", it: "Italian" };
 const ALERTS = [   // limits match settings.ALERT_LIMITS; the server checks them again
-  { key: "free_pct", name: "Free space low", hint: "Warn below", min: 5, max: 50, step: 5, unit: "%" },
-  { key: "service_down_min", name: "Service down", hint: "Urgent after", min: 1, max: 60, step: 1, unit: " min" },
-  { key: "intrusion_min", name: "Possible intrusion", hint: "Urgent after it lasts", min: 1, max: 60, step: 1, unit: " min" },
-  { key: "hot_c", name: "Drive running hot", hint: "Warn above", min: 40, max: 70, step: 1, unit: " °C" },
-  { key: "slow_pct", name: "Slow internet", hint: "Warn below this share of the usual speed", min: 10, max: 90, step: 5, unit: "%" },
+  { key: "free_pct", name: "Free space", hint: "Warn me when less than this is left", min: 5, max: 50, step: 5, unit: "%" },
+  { key: "service_down_min", name: "App not answering", hint: "Urgent when it lasts this long", min: 1, max: 60, step: 1, unit: " min" },
+  { key: "intrusion_min", name: "Possible intrusion", hint: "Urgent when it lasts this long", min: 1, max: 60, step: 1, unit: " min" },
+  { key: "hot_c", name: "Hot disk", hint: "Warn me above this temperature", min: 40, max: 70, step: 1, unit: " °C" },
+  { key: "slow_pct", name: "Slow internet", hint: "Warn me when a test is below this share of the usual speed", min: 10, max: 90, step: 5, unit: "%" },
 ];
-const LABELS = { cpu: "CPU", memory: "Memory", temperature: "Temperature", free: "Free space", qbittorrent: "qBittorrent",
-  adguard: "AdGuard", speedtest: "Speedtest", tailscale: "Tailscale", connections: "Connections" };
-const TABS = { dock: "Dock", rail: "Home rail", cards: "Mission Control cards" };
+// Cards in Mission Control carry the app's name; the numbers on Home say what they measure
+const CARD_NAMES = { qbittorrent: "qBittorrent", adguard: "AdGuard", speedtest: "Speedtest", tailscale: "Tailscale", connections: "Connections" };
+const nameOf = (list, id) => (list === "cards" ? CARD_NAMES[id] : NUMBER_NAMES[id]) || id;
 
 let S = null;                 // the settings, as last read from the server
-let section = SECTIONS[location.hash.slice(1)] ? location.hash.slice(1) : "feeds";
-let tab = "dock";
+let section = sectionFromHash();
+let ordering = false;         // "Change order" is on: rows show arrows instead of their usual control
+let editing = null;           // id of the added app whose name and address are open
 let passkeyList = [];
 let passkeyState = "loading"; // loading | ok | insecure (not the HTTPS name) | error
 let armed = null;             // the destructive button waiting for its second click
+
+function sectionFromHash() {
+  const h = location.hash.slice(1);
+  return SECTIONS[h] ? h : OLD_LINKS[h] || "apps";
+}
 
 // ---------- talking to the server ----------
 async function post(path, body = {}) {
@@ -79,28 +84,44 @@ async function save(path, body) {
 const toggle = (on, label, attrs, disabled = false) =>
   `<button class="tog" role="switch" aria-checked="${on}" aria-label="${esc(label)}" ${attrs}${disabled ? " disabled" : ""}></button>`;
 
+// Two steps for anything that can't be undone: the button is replaced by the question and a way out
 function confirmButton(key, label, confirm) {
-  return `<button type="button" class="danger" data-act="arm" data-key="${esc(key)}">${esc(armed === key ? confirm : label)}</button>`;
+  if (armed !== key) return `<button type="button" class="quiet-btn soft" data-act="arm" data-key="${esc(key)}">${esc(label)}</button>`;
+  return `<span class="confirm"><button type="button" class="quiet-btn" data-act="disarm" data-key="no-${esc(key)}">Cancel</button>
+    <button type="button" class="btn danger-btn" data-act="arm" data-key="${esc(key)}">${esc(confirm)}</button></span>`;
 }
 
-const moveButtons = (list, id, i, n) => `<span class="move">
-  <button data-act="move" data-list="${list}" data-id="${esc(id)}" data-to="${i - 1}" data-key="up-${list}-${esc(id)}" aria-label="Move up"${i === 0 ? " disabled" : ""}>↑</button>
-  <button data-act="move" data-list="${list}" data-id="${esc(id)}" data-to="${i + 1}" data-key="down-${list}-${esc(id)}" aria-label="Move down"${i === n - 1 ? " disabled" : ""}>↓</button>
+// Title of a section, what it is for, and "Change order" where there is an order
+function head(title, sub, canOrder = false) {
+  return `<div class="pane-head"><h2>${title}</h2>${canOrder ? `<button class="quiet-btn" data-act="order" data-key="order">${ordering ? "Done" : "Change order"}</button>` : ""}</div>
+    <p class="sub">${sub}</p>`;
+}
+
+const icon = (s) => s.mono ? `<span class="dock-icon mono" style="--icon:url('/icons/${esc(s.icon)}')" aria-hidden="true"></span>`
+  : `<span class="dock-icon" aria-hidden="true"><img src="/icons/${esc(s.icon)}" alt=""></span>`;
+
+const moveButtons = (list, id, name, i, n) => `<span class="move">
+  <button data-act="move" data-list="${list}" data-id="${esc(id)}" data-to="${i - 1}" data-key="up-${list}-${esc(id)}" aria-label="Move ${esc(name)} up"${i === 0 ? " disabled" : ""}>↑</button>
+  <button data-act="move" data-list="${list}" data-id="${esc(id)}" data-to="${i + 1}" data-key="down-${list}-${esc(id)}" aria-label="Move ${esc(name)} down"${i === n - 1 ? " disabled" : ""}>↓</button>
 </span>`;
+
+// A row while "Change order" is on: drag it, or use the arrows
+const orderRow = (list, id, name, i, n, lead = "") => `<div class="row" draggable="true" data-list="${list}" data-index="${i}">
+  <span class="handle" aria-hidden="true">≡</span>${lead}<div class="grow">${esc(name)}</div>${moveButtons(list, id, name, i, n)}</div>`;
 
 // ---------- sections ----------
 function drawFeeds() {
   const rows = S.feeds.map((f) => `<div class="row">
-    ${toggle(f.enabled, `Show ${f.name}`, `data-act="feed-on" data-id="${esc(f.id)}" data-key="feed-${esc(f.id)}"`)}
-    <div class="grow">${esc(f.name)}</div>
-    <span class="meta">${esc(TOPICS[f.topic])} · ${esc(LANGS[f.lang])}</span>
-    ${confirmButton(`rm-${f.id}`, "Remove", "Really remove?")}
+    <div class="grow">${esc(f.name)}<small>${esc(TOPICS[f.topic])} · ${esc(LANGS[f.lang])}</small></div>
+    ${confirmButton(`rm-${f.id}`, "Remove", "Remove")}
+    ${armed === `rm-${f.id}` ? "" : toggle(f.enabled, `Show ${f.name}`, `data-act="feed-on" data-id="${esc(f.id)}" data-key="feed-${esc(f.id)}"`)}
   </div>`).join("");
   const options = (o) => Object.entries(o).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
-  return `<h2>News feeds</h2><p class="sub">What shows up in News on Home and on the guest page.</p>
-    <div class="group">${rows || `<div class="row"><span class="meta">No feeds yet.</span></div>`}</div>
+  return `${head("News", "Where the stories on Home and on the guest page come from.")}
+    <div class="group">${rows || `<div class="row"><span class="meta">No sources yet. Add one below.</span></div>`}</div>
+    <h3>Add a source</h3>
     <form class="group add" id="add-feed">
-      <input id="f-url" type="url" required placeholder="https://example.com/feed.xml" aria-label="Feed address">
+      <input id="f-url" type="url" required placeholder="Address of its RSS feed" aria-label="Address of its RSS feed">
       <select id="f-topic" aria-label="Topic">${options(TOPICS)}</select>
       <select id="f-lang" aria-label="Language">${options(LANGS)}</select>
       <button class="btn" id="f-add">Add</button>
@@ -109,29 +130,26 @@ function drawFeeds() {
 
 function drawAlerts() {
   const kuma = S.services.find((s) => s.id === "kuma");
-  const kumaLink = kuma?.port ? ` <a href="${at(kuma.port, kuma.scheme)}/settings/notifications" target="_blank" rel="noopener">Open its settings ↗</a>` : "";
+  const kumaLink = kuma?.port ? ` <a href="${at(kuma.port, kuma.scheme)}/settings/notifications" target="_blank" rel="noopener">Change them there ↗</a>` : "";
   const rows = ALERTS.map((a) => {
     const v = S.alerts[a.key];
-    return `<div class="row"><div class="grow">${a.name}<small>${a.hint}</small></div>
+    return `<div class="row"><div class="grow">${a.name}<small id="hint-${a.key}">${a.hint}</small></div>
       <div class="stepper">
-        <button data-act="step" data-k="${a.key}" data-v="${Math.max(a.min, v - a.step)}" data-key="less-${a.key}" aria-label="Less"${v <= a.min ? " disabled" : ""}>−</button>
+        <button data-act="step" data-k="${a.key}" data-v="${Math.max(a.min, v - a.step)}" data-key="less-${a.key}" aria-label="${a.name}: less"${v <= a.min ? " disabled" : ""}>−</button>
         <output>${v}${a.unit}</output>
-        <button data-act="step" data-k="${a.key}" data-v="${Math.min(a.max, v + a.step)}" data-key="more-${a.key}" aria-label="More"${v >= a.max ? " disabled" : ""}>+</button>
+        <button data-act="step" data-k="${a.key}" data-v="${Math.min(a.max, v + a.step)}" data-key="more-${a.key}" aria-label="${a.name}: more"${v >= a.max ? " disabled" : ""}>+</button>
       </div></div>`;
   }).join("");
-  return `<h2>Alert rules</h2><p class="sub">When Home warns you, and when your phone buzzes.</p>
+  return `${head("Alerts", "When Home warns you, and when your phone buzzes.")}
     <div class="group"><div class="row"><div class="grow">Phone notifications
-      <small>Urgent alerts from Home and Netwatch. Alerts still show on Home when this is off. Uptime Kuma sends its own.${kumaLink}</small></div>
+      <small>${S.alerts.push ? "Urgent alerts reach your phone." : "Off: urgent alerts only show on Home."} Uptime Kuma sends its own messages.${kumaLink}</small></div>
       ${toggle(S.alerts.push, "Phone notifications", `data-act="push" data-key="push"`)}</div></div>
     <div class="group">${rows}</div>`;
 }
 
-// The port goes in the description when the container's name doesn't already carry it
-function serviceDescription(s) {
-  if (s.container && s.port && s.container.endsWith(`-${s.port}`)) return s.container;
-  const port = s.port ? `:${s.port}` : "";
-  return s.container && !port ? s.container : port;
-}
+// What an app is for; for one Docker brought in, the name and port it has there
+const describe = (s) => s.about || [s.container, s.port && !s.container?.endsWith(`-${s.port}`) ? `port ${s.port}` : ""].filter(Boolean).join(" · ");
+const stopped = (s) => (s.running ? "" : ' · <span class="off-label">not running</span>');
 
 function portControl(s) {
   if (s.port_options.length) {
@@ -148,76 +166,86 @@ function schemeControl(s) {
     ${["http", "https"].map((x) => `<option${x === s.scheme ? " selected" : ""}>${x}</option>`).join("")}</select>`;
 }
 
-const nameInput = (s) => `<input class="name-input" value="${esc(s.name)}" maxlength="40" data-act="name" data-id="${esc(s.id)}" data-key="name-${esc(s.id)}" aria-label="Name for ${esc(s.container)}">`;
-
-function drawNew(rows) {
-  if (!rows.length) return "";
-  return `<h3>New</h3><div class="group">${rows.map((s) => `<div class="row">
-    <div class="grow">${nameInput(s)}
-      <small>${esc(s.container)}${s.running ? "" : ' · <span class="off-label">not running</span>'}</small></div>
-    ${schemeControl(s)}${portControl(s)}
-    ${toggle(false, `Show ${s.name} on the dock`, `data-act="dock-on" data-id="${esc(s.id)}" data-key="dock-${esc(s.id)}"`, !s.port)}
-    <button class="link" data-act="ignore" data-id="${esc(s.id)}">Ignore</button>
-    ${s.running ? "" : `<button class="danger" data-act="remove" data-id="${esc(s.id)}">Remove</button>`}
-  </div>`).join("")}</div>`;
+// Something Docker started that isn't in the dock yet: one button to add it, one to put it aside
+function newRow(s, ignored = false) {
+  const pick = s.port_options.length ? portControl(s) : s.port ? "" : portControl(s);
+  return `<div class="row">${icon(s)}
+    <div class="grow">${esc(s.name)}<small>${s.port ? esc(describe(s)) : `${esc(s.container)} · which port is its page on?`}${stopped(s)}</small></div>
+    <span class="acts">${pick}
+    ${s.running ? "" : `<button class="quiet-btn soft" data-act="remove" data-id="${esc(s.id)}">Remove</button>`}
+    ${ignored ? "" : `<button class="quiet-btn soft" data-act="ignore" data-id="${esc(s.id)}">Ignore</button>`}
+    <button class="btn" data-act="add-app" data-id="${esc(s.id)}"${s.port ? "" : " disabled"}>Add to dock</button></span>
+  </div>`;
 }
 
-function drawDock() {
-  const fresh = S.services.filter((s) => s.state === "new");
-  const known = S.services.filter((s) => s.state === "known");
-  const rows = known.map((s, i) => `<div class="row" draggable="true" data-list="dock" data-index="${i}">
-    <span class="handle" aria-hidden="true">≡</span>
-    <div class="grow">${s.id.startsWith("c-") ? nameInput(s) : esc(s.name)}<small>${esc(serviceDescription(s))}${s.running ? "" : ' · <span class="off-label">not running</span>'}</small></div>
-    ${s.id.startsWith("c-") ? schemeControl(s) + portControl(s) : ""}
-    ${s.running ? "" : `<button class="danger" data-act="remove" data-id="${esc(s.id)}">Remove</button>`}
-    ${moveButtons("dock", s.id, i, known.length)}
-    ${toggle(s.on_dock, `Show ${s.name} on the dock`, `data-act="dock-on" data-id="${esc(s.id)}" data-key="dock-${esc(s.id)}"`)}
-  </div>`).join("");
-  return drawNew(fresh) + `<div class="group">${rows}</div>`;
+// Name and address of an app you added yourself (the built-in ones already know theirs)
+const editor = (s) => `<div class="editor">
+    <label>Name<input value="${esc(s.name)}" maxlength="40" data-act="name" data-id="${esc(s.id)}" data-key="name-${esc(s.id)}"></label>
+    <label>Opens with${schemeControl(s)}</label>
+    <label>Port${portControl(s)}</label>
+  </div>`;
+
+function appRow(s) {
+  const own = s.id.startsWith("c-");
+  const settings = s.settings_path && s.running ? `<a href="${at(s.port, s.scheme)}${esc(s.settings_path)}" target="_blank" rel="noopener" aria-label="${esc(s.name)} settings">Settings ↗</a>` : "";
+  return `<div class="row">${icon(s)}
+    <div class="grow">${esc(s.name)}<small>${esc(describe(s))}${stopped(s)}</small></div>
+    ${settings}
+    ${own ? `<button class="quiet-btn" data-act="edit" data-id="${esc(s.id)}" data-key="edit-${esc(s.id)}" aria-expanded="${editing === s.id}">${editing === s.id ? "Done" : "Edit"}</button>` : ""}
+    ${s.running ? "" : `<button class="quiet-btn soft" data-act="remove" data-id="${esc(s.id)}">Remove</button>`}
+    ${toggle(s.on_dock, `${s.name} in the dock`, `data-act="dock-on" data-id="${esc(s.id)}" data-key="dock-${esc(s.id)}"`, !s.port)}
+    ${own && editing === s.id ? editor(s) : ""}
+  </div>`;
+}
+
+const inDock = () => S.services.filter((s) => s.state === "known" && s.on_dock);
+
+function drawApps() {
+  const sub = ordering ? "Drag the rows, or use the arrows. The first one is on the left of the dock."
+    : "Switch on what you want in the dock. Home and Mission Control share it.";
+  const title = head("Apps", sub, true);
+  if (ordering) {
+    const rows = inDock();
+    return `${title}<div class="group">${rows.map((s, i) => orderRow("dock", s.id, s.name, i, rows.length, icon(s))).join("")}</div>`;
+  }
+  const by = (state) => S.services.filter((s) => s.state === state);
+  const fresh = by("new"), known = by("known"), ignored = by("ignored");
+  return `${title}
+    ${fresh.length ? `<h3>New on the NAS</h3><div class="group">${fresh.map((s) => newRow(s)).join("")}</div>` : ""}
+    <h3 class="spread"><span>${fresh.length ? "Your apps" : ""}</span><span>In the dock</span></h3>
+    <div class="group">${known.map(appRow).join("")}</div>
+    ${ignored.length ? `<details class="ignored"${ignoredOpen ? " open" : ""}><summary>Ignored (${ignored.length})</summary><div class="group">${ignored.map((s) => newRow(s, true)).join("")}</div></details>` : ""}`;
 }
 
 function drawShown(list, items) {
-  return `<div class="group">${items.map((x, i) => `<div class="row" draggable="true" data-list="${list}" data-index="${i}">
-    <span class="handle" aria-hidden="true">≡</span>
-    <div class="grow">${esc(LABELS[x.id] || x.id)}</div>
-    ${moveButtons(list, x.id, i, items.length)}
-    ${toggle(x.show, `Show ${LABELS[x.id] || x.id}`, `data-act="show" data-list="${list}" data-id="${esc(x.id)}" data-key="show-${list}-${esc(x.id)}"`)}
-  </div>`).join("")}</div>`;
+  return `<div class="group">${items.map((x, i) => (ordering ? orderRow(list, x.id, nameOf(list, x.id), i, items.length) : `<div class="row">
+    <div class="grow">${esc(nameOf(list, x.id))}</div>
+    ${toggle(x.show, `Show ${nameOf(list, x.id)}`, `data-act="show" data-list="${list}" data-id="${esc(x.id)}" data-key="show-${list}-${esc(x.id)}"`)}
+  </div>`)).join("")}</div>`;
 }
 
-function drawServices() {
-  const tabs = Object.entries(TABS).map(([k, v]) => `<button role="tab" aria-selected="${k === tab}" data-act="tab" data-tab="${k}">${v}</button>`).join("");
-  const body = tab === "dock" ? drawDock()
-    : tab === "rail" ? `<h3>NAS</h3>${drawShown("rail_nas", S.rail.nas)}<h3>Services</h3>${drawShown("rail_services", S.rail.services)}`
-    : drawShown("cards", S.cards);
-  const sub = tab === "dock" ? "Home and Mission Control share one dock. A new service appears here by itself, and stays off the dock until you switch it on."
-    : "Choose what appears, and in what order.";
-  return `<h2>Services &amp; dock</h2><p class="sub">${sub}</p><div class="tabs" role="tablist">${tabs}</div>${body}`;
-}
-
-function drawApps() {
-  const rows = S.services.filter((s) => s.port && s.state !== "ignored").map((s) => `<div class="row">
-    <div class="grow">${esc(s.name)}</div>
-    <a href="${at(s.port, s.scheme)}${esc(s.settings_path)}" target="_blank" rel="noopener">${s.settings_path ? "Open settings" : "Open"} ↗</a>
-  </div>`).join("");
-  return `<h2>Apps</h2><p class="sub">Each app keeps its own settings. These just take you there.</p><div class="group">${rows}</div>`;
+function drawNumbers() {
+  return `${head("Numbers", ordering ? "Drag the rows, or use the arrows." : "Switch on the numbers you want to see.", true)}
+    <h3>On Home: the NAS</h3>${drawShown("rail_nas", S.rail.nas)}
+    <h3>On Home: apps</h3>${drawShown("rail_services", S.rail.services)}
+    <h3>In Mission Control</h3>${drawShown("cards", S.cards)}`;
 }
 
 const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 // The HTTPS address for the hint, built only from a .ts.net host so no tailnet name lives in the code
-function secureAddress() {
-  return location.hostname.endsWith(".ts.net") ? `https://${location.hostname}:3443` : "the secure address";
-}
+const secureHint = () => location.hostname.endsWith(".ts.net")
+  ? `Log in with your face or fingerprint. <a href="https://${esc(location.hostname)}:3443/admin/settings#account">Open the secure page to set it up</a>`
+  : "Log in with your face or fingerprint. Open Home on its https address to set it up.";
 
 function drawPasskeys() {
   const head = `<h3>Passkeys</h3>`;
   if (passkeyState === "loading") return "";
   if (passkeyState === "error") return `${head}<div class="group"><div class="row"><div class="grow"><small>Couldn't load passkeys.</small></div></div></div>`;
-  if (passkeyState === "insecure") return `${head}<div class="group"><div class="row"><div class="grow"><small>Passkeys work on the secure address: open ${esc(secureAddress())}</small></div></div></div>`;
+  if (passkeyState === "insecure") return `${head}<div class="group"><div class="row"><div class="grow"><small>${secureHint()}</small></div></div></div>`;
   const rows = passkeyList.map((p) => `<div class="row">
     <div class="grow">${esc(p.name)}<small>Added ${day(p.created)} · Last used ${p.last_used ? day(p.last_used) : "never"}</small></div>
-    ${confirmButton(`pk-${p.id}`, "Remove", "Really remove?")}</div>`).join("");
+    ${confirmButton(`pk-${p.id}`, "Remove", "Remove")}</div>`).join("");
   return `${head}<form class="group" id="add-passkey">${rows}
     <div class="row"><input class="grow" id="pk-name" placeholder="iPhone" maxlength="40" aria-label="Passkey name" autocomplete="off">
       <button class="btn" id="pk-add">Add passkey</button></div></form>`;
@@ -225,7 +253,7 @@ function drawPasskeys() {
 
 function drawAccount() {
   const field = (id, label, auto) => `<label class="field" for="${id}">${label}<input id="${id}" type="password" required autocomplete="${auto}"></label>`;
-  return `<h2>Account</h2><p class="sub">The one admin password for Home, Mission Control and Netwatch.</p>
+  return `${head("Account", "One login for Home, Mission Control and Netwatch.")}
     ${drawPasskeys()}
     <h3>Change password</h3>
     <form class="group" id="change-pw">
@@ -234,30 +262,39 @@ function drawAccount() {
       ${field("pw-again", "Repeat new password", "new-password")}
       <div class="row"><span class="grow"><small>Other devices will need the new password. This one stays logged in.</small></span><button class="btn" id="pw-save">Change password</button></div>
     </form>
-    <div class="group"><div class="row"><div class="grow">Log out everywhere<small>Every browser and phone will need the password again, including this one.</small></div>
-      ${confirmButton("logout-all", "Log out everywhere", "Really log out everywhere?")}</div></div>`;
+    <h3>Log out</h3>
+    <div class="group">
+      <div class="row"><div class="grow">This device</div><button type="button" class="quiet-btn" data-act="logout" data-key="logout">Log out</button></div>
+      <div class="row"><div class="grow">All devices<small>Every browser and phone will ask for the password again, this one too.</small></div>
+        ${confirmButton("logout-all", "Log out everywhere", "Log out everywhere")}</div>
+    </div>`;
 }
 
-const DRAW = { feeds: drawFeeds, alerts: drawAlerts, services: drawServices, apps: drawApps, account: drawAccount };
+const DRAW = { apps: drawApps, alerts: drawAlerts, numbers: drawNumbers, feeds: drawFeeds, account: drawAccount };
+let ignoredOpen = false;
 
 function render() {
   if (!S) return;
   const focused = document.activeElement?.dataset?.key;   // redrawing replaces the buttons; keep keyboard users in place
   $("notice").hidden = !S.problem;
   $("notice").textContent = S.problem || "";
-  $("nav").innerHTML = Object.entries(SECTIONS).map(([k, v]) => `<button data-s="${k}" aria-current="${k === section}">${esc(v)}</button>`).join("");
+  $("nav").innerHTML = Object.entries(SECTIONS).map(([k, v]) => `<button data-s="${k}" aria-current="${k === section ? "page" : "false"}">${esc(v)}</button>`).join("");
   pane.innerHTML = DRAW[section]();
   if (focused) pane.querySelector(`[data-key="${CSS.escape(focused)}"]:not(:disabled)`)?.focus();
 }
 
 // ---------- actions ----------
 function orderIds(list) {
-  if (list === "dock") return S.services.filter((s) => s.state === "known").map((s) => s.id);
+  if (list === "dock") return inDock().map((s) => s.id);
   if (list === "cards") return S.cards.map((x) => x.id);
   return S.rail[list === "rail_nas" ? "nas" : "services"].map((x) => x.id);
 }
 
-const reorder = (list, from, to) => save("/api/settings/order", { list, ids: moveItem(orderIds(list), from, to) });
+function reorder(list, from, to) {
+  const ids = moveItem(orderIds(list), from, to);
+  if (list === "dock") ids.push(...S.services.filter((s) => s.state === "known" && !s.on_dock).map((s) => s.id));   // the server wants every settled app
+  return save("/api/settings/order", { list, ids });
+}
 
 async function fireArmed(key) {
   armed = null;
@@ -283,11 +320,19 @@ const ACTIONS = {
     if (armed === key) return fireArmed(key);
     armed = key;                 // first click only asks
     render();
+    pane.querySelector(`[data-key="no-${CSS.escape(key)}"]`)?.focus();
     return undefined;
+  },
+  disarm: (b) => { armed = null; render(); pane.querySelector(`[data-key="${CSS.escape(b.dataset.key.slice(3))}"]`)?.focus(); },
+  order: () => { ordering = !ordering; render(); },
+  edit: (b) => { editing = editing === b.dataset.id ? null : b.dataset.id; render(); },
+  logout: async () => { await fetch("/api/logout", { method: "POST" }).catch(() => {}); location.href = "/"; },
+  "add-app": async (b) => {
+    const { name } = S.services.find((s) => s.id === b.dataset.id);
+    if (await save(`/api/settings/services/${encodeURIComponent(b.dataset.id)}`, { on_dock: true })) toast(`${name} is in the dock.`);
   },
   push: (b) => save("/api/settings/alerts", { push: b.getAttribute("aria-checked") !== "true" }),
   step: (b) => save("/api/settings/alerts", { [b.dataset.k]: Number(b.dataset.v) }),
-  tab: (b) => { tab = b.dataset.tab; render(); },
   move: (b) => { const i = orderIds(b.dataset.list).indexOf(b.dataset.id); return reorder(b.dataset.list, i, Number(b.dataset.to)); },
   show: (b) => save("/api/settings/show", { list: b.dataset.list, id: b.dataset.id, show: b.getAttribute("aria-checked") !== "true" }),
   "dock-on": (b) => save(`/api/settings/services/${encodeURIComponent(b.dataset.id)}`, { on_dock: b.getAttribute("aria-checked") !== "true" }),
@@ -299,7 +344,8 @@ $("nav").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   section = b.dataset.s;
-  armed = null;
+  armed = editing = null;
+  ordering = false;
   history.replaceState(null, "", `#${section}`);
   render();
   if (section === "account") loadPasskeys().then(render);
@@ -308,7 +354,7 @@ $("nav").addEventListener("click", (e) => {
 pane.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-act]");
   if (!b || b.disabled) return;
-  if (armed && b.dataset.act !== "arm") { armed = null; }
+  if (armed && !["arm", "disarm"].includes(b.dataset.act)) armed = null;
   ACTIONS[b.dataset.act]?.(b);
 });
 
@@ -407,11 +453,14 @@ pane.addEventListener("drop", (e) => {
 });
 pane.addEventListener("dragend", () => { drag = null; render(); });
 
-// ---------- header ----------
-$("mission").href = at(8800);
-$("logout").addEventListener("click", async () => {
-  await fetch("/api/logout", { method: "POST" }).catch(() => {});
-  location.href = "/";
+// "Ignored" stays as you left it when the page redraws
+pane.addEventListener("toggle", (e) => { if (e.target.matches(".ignored")) ignoredOpen = e.target.open; }, true);
+
+// Another section picked in "Open or search", or an edited address
+addEventListener("hashchange", () => {
+  section = sectionFromHash();
+  render();
+  if (section === "account") loadPasskeys().then(render);
 });
 
 // ---------- start ----------
@@ -423,6 +472,6 @@ $("logout").addEventListener("click", async () => {
 // Pick up new containers while the page is open, but never redraw under someone who is typing
 setInterval(async () => {
   const typing = ["INPUT", "SELECT"].includes(document.activeElement?.tagName);
-  if (document.hidden || typing || section !== "services") return;
+  if (document.hidden || typing || drag || section !== "apps") return;
   if (await load()) render();
 }, 30000);

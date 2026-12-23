@@ -330,7 +330,7 @@ class GuestRoutes(Base):
         status, _, data = self.call("/api/public/summary")
         self.assertEqual(status, 200)
         d = json.loads(data)
-        self.assertEqual(d["status"]["title"], "Everything's running")
+        self.assertEqual(d["status"]["title"], "Everything is working")
         self.assertEqual((d["free_bytes"], d["internet_bps"], d["downloads"]["other"]), (3.2e12, 9e8, 1))
         self.assertEqual(d["downloads"]["arrived"][0]["show"], "Example Show")
         self.assertNotIn(b"203.0.113.7", data)

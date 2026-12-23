@@ -25,29 +25,50 @@ START=$(date +%s)
 # BACKUP_PASSWORD is read from the environment, never put on the command line.
 # Progress bars are dropped from the log (they made it grow by MBs per run).
 FIRST=$(( $(wc -l < "$LOG_FILE") + 1 ))     # where this run starts in the log
+
+# Every line the backup prints, progress bars included, is a sign of life
+ALIVE=$STATE/alive
+: > "$ALIVE"
+heartbeat() { while IFS= read -r line || [ -n "$line" ]; do : > "$ALIVE"; printf '%s\n' "$line"; done; }
+
+# With a dead connection idevicebackup2 ignores a normal stop, so force it after 10 s
+stop_backup() {
+    pkill -x idevicebackup2
+    for _ in $(seq 10); do pgrep -x idevicebackup2 >/dev/null || return 0; sleep 1; done
+    pkill -KILL -x idevicebackup2
+}
 (
     as_user env BACKUP_PASSWORD="$BACKUP_PASSWORD" \
         stdbuf -oL -eL idevicebackup2 -u "$(udid)" "${NET[@]}" ${BACKUP_DEBUG:+-d} backup "$BACKUP_ROOT" 2>&1 \
-        | stdbuf -oL tr '\r' '\n' | grep --line-buffered -av '^\[=*' >>"$LOG_FILE"
+        | stdbuf -oL tr '\r' '\n' | heartbeat | grep --line-buffered -av '^\[=*' >>"$LOG_FILE"
     echo "${PIPESTATUS[0]}" > "$STATE/rc"
 ) &
 JOB=$!
 
-# iOS 27 asks for the iPhone PIN before every encrypted backup. While the log's
-# last line is that request: push a notification once, give up after PIN_TIMEOUT.
+# iOS 27 asks for the iPhone PIN before every encrypted backup. While that's the
+# last thing in the log: push a notification once, give up after PIN_TIMEOUT.
+# At any other point, STALL_TIMEOUT without output means the connection froze.
 PIN_TIMEOUT=$(( ${PIN_TIMEOUT_MIN:-30} * 60 ))
-ASKED=0; TIMED_OUT=0
+STALL_TIMEOUT=$(( ${STALL_TIMEOUT_MIN:-20} * 60 ))
+ASKED=0; TIMED_OUT=0; STALLED=0
 while kill -0 "$JOB" 2>/dev/null; do
     sleep 5
     LAST_LINE=$(tail -n +"$FIRST" "$LOG_FILE" | grep -av '^$' | tail -n 1)
-    [[ $LAST_LINE == *"Waiting for passcode"* ]] || continue
+    # still waiting: the request itself, or the line this loop logs right after it
+    if [[ $LAST_LINE != *"Waiting for passcode"* && $LAST_LINE != *"Waiting for the PIN"* ]]; then
+        if [ $(( $(date +%s) - $(stat -c %Y "$ALIVE") )) -ge "$STALL_TIMEOUT" ]; then
+            STALLED=1
+            stop_backup
+        fi
+        continue
+    fi
     if [ "$ASKED" -eq 0 ]; then
         ASKED=$(date +%s)
         log "Waiting for the PIN on the iPhone"
         notify "iPhone backup: enter your PIN" "Unlock the iPhone and type the PIN, the backup then runs by itself." high
     elif [ $(( $(date +%s) - ASKED )) -ge "$PIN_TIMEOUT" ]; then
         TIMED_OUT=1
-        pkill -x idevicebackup2
+        stop_backup
     fi
 done
 wait "$JOB"
@@ -58,6 +79,13 @@ if [ "$TIMED_OUT" -eq 1 ]; then
     log "PIN not entered within ${PIN_TIMEOUT_MIN:-30} min, skipped"
     write_status skipped "PIN not entered"
     exit 2
+fi
+
+if [ "$STALLED" -eq 1 ]; then
+    log "Connection to the iPhone froze: no data for ${STALL_TIMEOUT_MIN:-20} min, stopped after ${MINS} min"
+    write_status failed "Connection froze"
+    notify "iPhone backup stopped" "The connection to the iPhone froze. The next try is tomorrow evening." high
+    exit 1
 fi
 
 # idevicebackup2 sometimes exits 0 on failure, so also check its last lines

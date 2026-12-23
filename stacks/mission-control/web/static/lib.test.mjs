@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { autoRefresh, applyLayout } from "./lib.js";
+import { autoRefresh, applyLayout, pageLink, summaryText } from "./lib.js";
 import { RANGES, rateWindow, formatBytes, formatBitrate, formatPercent, formatTemp, summarize, toSeries } from "./lib.js";
 
 test("ranges", () => {
@@ -83,4 +83,19 @@ test("applyLayout follows order, hides, appends missing, ignores unknown", () =>
   const ids = (l) => l.map((x) => x.id);
   assert.deepEqual(ids(applyLayout(items, [{ id: "c", show: true }, { id: "b", show: false }, { id: "zzz", show: true }])), ["c", "a"]);
   assert.deepEqual(ids(applyLayout(items, null)), ["a", "b", "c"]);
+});
+
+test("pageLink: Home opens in this tab and keeps HTTPS, other apps open beside it", () => {
+  const secure = { protocol: "https:", hostname: "nas.example" }, plain = { protocol: "http:", hostname: "192.0.2.5" };
+  assert.deepEqual(pageLink(secure, 3001), { href: "https://nas.example:3443", same: true });
+  assert.deepEqual(pageLink(plain, 3001), { href: "http://192.0.2.5:3001", same: true });
+  assert.deepEqual(pageLink(secure, 8790), { href: "https://nas.example:8793", same: false });
+  assert.deepEqual(pageLink(secure, 8013, "https"), { href: "https://nas.example:8013", same: false });
+});
+
+test("summaryText says what was averaged when a chart has more than one line", () => {
+  const f = (v) => `${v}%`;
+  assert.equal(summaryText({ avg: 14, peak: 21, last: 12 }, f, "21:22"), "Average <b>14%</b> · highest <b>21%</b> at 21:22");
+  assert.equal(summaryText({ avg: 14, peak: 21, last: 12 }, f, "21:22", "Read"), "Read: average <b>14%</b> · highest <b>21%</b> at 21:22");
+  assert.equal(summaryText({ last: null }, f, "", "Read"), "Nothing measured in this period yet");
 });

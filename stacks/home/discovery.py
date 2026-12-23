@@ -10,6 +10,7 @@ import settings
 
 _LOOPBACK = ("127.0.0.1", "::1")
 _NAME_PORT = re.compile(r"-(\d{2,5})$")
+_RECREATING = re.compile(r"[0-9a-f]{12}_")   # Compose renames the old container like this for a few seconds
 
 
 def name_port(name):
@@ -43,12 +44,30 @@ def _names(containers):
     return {c["Names"][0].lstrip("/"): c.get("State") == "running" for c in containers if c.get("Names")}
 
 
+def _passing(name):
+    return bool(_RECREATING.match(name or ""))
+
+
+def _drop_leftovers(cfg, names):
+    """Forget rows once made from such a name, and new ones whose container no longer exists (a one-off
+    `docker run`). True if there were any. Rows the owner settled stay."""
+    gone = {s["container"] for s in cfg["services"] if s["container"] and s["state"] == "new" and s["container"] not in names}
+    rows = [s for s in cfg["services"] if s["container"] not in gone
+            and not (_passing(s["container"]) and s["state"] != "known")]
+    known = [n for n in cfg["known_containers"] or [] if n not in gone and not _passing(n)]
+    changed = len(rows) != len(cfg["services"]) or len(known) != len(cfg["known_containers"] or [])
+    if changed:
+        cfg["services"], cfg["known_containers"] = rows, known
+    return changed
+
+
 def apply(cfg, containers):
     """Update cfg from a Docker listing. True if it changed. None means Docker couldn't be read: change nothing."""
     if containers is None:
         return False
+    containers = [c for c in containers if not (c.get("Names") and _passing(c["Names"][0].lstrip("/")))]
     names = _names(containers)
-    changed = False
+    changed = _drop_leftovers(cfg, names)
     if cfg["known_containers"] is None:   # first scan: everything already here is known, not new
         cfg["known_containers"] = sorted(names)
         changed = True

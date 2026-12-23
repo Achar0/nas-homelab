@@ -1,0 +1,21 @@
+/* TV channels: same grouped lists as Settings, one column */
+.iptv { max-width: 48rem; }
+.iptv h3 { font-size: 0.8125rem; font-weight: 600; color: var(--text-2); margin: 0 0.9rem 0.4rem; }
+.summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1.5rem; }
+.summary .total { font-size: 2rem; font-weight: 600; letter-spacing: -0.02em; }
+.summary .sub { margin: 0.1rem 0 0; }
+#check { margin-inline: -0.55rem; }   /* its text, not its press area, lines up with the page */
+#playlist { display: block; margin-top: 0.4rem; font-size: 0.8125rem; color: var(--text-2); overflow-wrap: anywhere; user-select: all; }
+.upload { display: inline-flex; align-items: center; cursor: pointer; }
+.err { color: var(--warn) !important; }
+.list + .list { border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent); }
+.list .row { border: 0; }
+.chans-box { padding: 0 0.9rem 0.75rem; }
+.chans { margin-top: 0.7rem; max-height: 22rem; overflow-y: auto; }
+.chan { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.35rem 0; font-size: 0.9375rem; }
+.chan b { font-weight: 400; overflow-wrap: anywhere; }
+.chan span { flex: none; color: var(--text-2); }
+.chan .online { color: var(--ok); }
+.chan .lag { color: var(--warn); }
+.iptv .segmented { background: var(--tile); }
+.iptv .segmented button[aria-pressed="true"] { background: var(--card); color: var(--text); }
