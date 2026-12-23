@@ -3,7 +3,7 @@
 import { CARDS } from "./metrics.js";
 import {
   makeChart, rangeSeries, instant, instantAll, go, render, state, hooks,
-  renderRanges, rangeName, summaryLine, hoverLine, legendHtml, layoutReady,
+  renderRanges, summaryLine, hoverLine, legendHtml, layoutReady,
 } from "./app.js";
 import { formatAgo, unavailable, formatCount, esc, autoRefresh, applyLayout } from "./lib.js";
 import { connections } from "./connections.js";
@@ -43,7 +43,7 @@ async function refreshCard(c) {
   const card = rail.querySelector(`[data-id="${c.id}"]`);
   card.classList.toggle("off", off);
   $(`cv-${c.id}`).textContent = off ? "—" : c.key.format(v);
-  $(`cs-${c.id}`).textContent = off ? "unavailable" : c.sub.ago ? c.sub.text(formatAgo(sub)) : c.sub.text(sub);
+  $(`cs-${c.id}`).textContent = off ? "not answering" : c.sub.ago ? c.sub.text(formatAgo(sub)) : c.sub.text(sub);
 }
 
 function refreshRail() {
@@ -123,8 +123,11 @@ function panelHtml(c) {
     </div>`;
 }
 
+// The chart's first line, by name: it isn't always the big number above it
+const averaged = (c) => `${c.chart[0].name}${c.chartNote ? ` (${c.chartNote})` : ""}`;
+
 async function fillPanel(c, range) {
-  $("p-eyebrow").textContent = `${c.title} · ${rangeName[range]}${c.chartNote ? ` · ${c.chartNote}` : ""}`;
+  $("p-eyebrow").textContent = `${c.title} · ${c.key.label}`;   // what the big number is
   renderRanges($("p-ranges"), range, (r) => go({ range: r }));
   const fmt = { format: c.chartFormat };
   const [v, data] = await Promise.all([
@@ -136,7 +139,7 @@ async function fillPanel(c, range) {
   if (data) {
     current = data;
     chart.set(data.x, data.ys);
-    $("p-context").innerHTML = summaryLine(fmt, data, range);
+    $("p-context").innerHTML = summaryLine(fmt, data, range, averaged(c));
   }
   c.tiles.forEach(async (t, i) => {
     if (t.labelOf) {
@@ -181,7 +184,7 @@ function openCard(c, range) {
     panel.hidden = false;
     chart = makeChart($("p-chart"), series, c.chartFormat, (i) => {
       if (!current) return;
-      $("p-context").innerHTML = i === null ? summaryLine({ format: c.chartFormat }, current, state.range)
+      $("p-context").innerHTML = i === null ? summaryLine({ format: c.chartFormat }, current, state.range, averaged(c))
         : hoverLine(series, c.chartFormat, current, i, state.range);
     }, { range: () => state.range, integer: c.chartFormat === formatCount });
     if (!swapping) grow(c.id);

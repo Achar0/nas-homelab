@@ -28,13 +28,13 @@ function renderStatus(s) {
 
 function renderDownloads(d) {
   const label = (x) => esc(`${x.show} · ${x.ep}`);
-  const done = d.arrived.map((a) => `<div class="ep"><b>${label(a)}</b><span>Arrived ${esc(formatAgo(a.at))}</span></div>`);
+  const done = d.arrived.map((a) => `<div class="ep"><b>${label(a)}</b><span>Ready · ${esc(formatAgo(a.at))}</span></div>`);
   const active = d.downloading.map((x) => `<div class="ep ${x.stalled ? "stalled" : ""}"><b>${label(x)}</b>
-    <span>${Math.floor(x.progress * 100)}%${x.stalled ? " · stalled" : x.eta ? ` · about ${Math.ceil(x.eta / 60)} min left` : ""}</span>
+    <span>${Math.floor(x.progress * 100)}%${x.stalled ? " · waiting" : x.eta ? ` · about ${Math.ceil(x.eta / 60)} min left` : ""}</span>
     <div class="bar"><i style="width:${(x.progress * 100).toFixed(1)}%"></i></div></div>`);
   const other = otherLabel(d.other);
   const cards = [...done, ...active, ...(other ? [`<div class="ep none">${esc(other)}</div>`] : [])];
-  $("eps").innerHTML = cards.join("") || `<div class="ep none">Nothing new in the last 48 h</div>`;
+  $("eps").innerHTML = cards.join("") || `<div class="ep none">Nothing new in the last 2 days</div>`;
 }
 
 async function refreshSummary() {
@@ -45,7 +45,7 @@ async function refreshSummary() {
     $("free").textContent = fmtTB(d.free_bytes);
     renderDownloads(d.downloads);
   } catch {
-    renderStatus({ state: "unknown", title: "Status unavailable", detail: "" });
+    renderStatus({ state: "unknown", title: "Can't check right now", detail: "Trying again by itself" });
   }
 }
 
@@ -174,5 +174,5 @@ if (params.has("login")) openLogin();
 const every = (ms, fn) => setInterval(() => { if (!document.hidden) fn(); }, ms);
 every(30000, refreshSummary);
 every(30000, renderHello);
-every(300000, () => news.refresh(true));
+every(300000, () => news.refresh());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshSummary(); });

@@ -122,6 +122,21 @@ class Scan(unittest.TestCase):
         discovery.apply(cfg, [c("thing-9000")])
         self.assertEqual(row(cfg, "thing-9000")["state"], "new")
 
+    def test_name_docker_gives_while_recreating_is_not_a_new_app(self):
+        cfg = scanned("home-3001")
+        self.assertFalse(discovery.apply(cfg, [c("home-3001"), c("0a1b2c3d4e5f_home-3001")]))
+        self.assertFalse(any("0a1b2c3d4e5f" in (s["container"] or "") for s in cfg["services"]))
+
+    def test_old_recreate_leftovers_are_cleaned_up(self):
+        cfg = scanned("home-3001")
+        for state, name in (("new", "0a1b2c3d4e5f_home-3001"), ("ignored", "ffffffffffff_caddy"), ("known", "aaaaaaaaaaaa_kept")):
+            cfg["services"].append({**settings.service(f"c-{name}", name[:40], settings.PLAIN_ICON, True, 3001, name, on_dock=False), "state": state})
+            cfg["known_containers"].append(name)
+        self.assertTrue(discovery.apply(cfg, [c("home-3001")]))
+        left = [s["container"] for s in cfg["services"] if s["container"] and "_" in s["container"]]
+        self.assertEqual(left, ["aaaaaaaaaaaa_kept"])   # a row the owner put on the dock is theirs to remove
+        self.assertNotIn("0a1b2c3d4e5f_home-3001", cfg["known_containers"])
+
     def test_long_name_stays_valid(self):
         cfg = scanned()
         discovery.apply(cfg, [c("x" * 90)])

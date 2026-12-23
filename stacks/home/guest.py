@@ -9,7 +9,7 @@ import weather
 STALE_S = 300
 REQUIRED_SOURCES = ("kuma", "prom", "restarts")   # all must be readable to claim "all online"
 
-OK = {"state": "ok", "title": "Everything's running", "detail": "All services are online"}
+OK = {"state": "ok", "title": "Everything is working", "detail": "All services are online"}
 UNKNOWN = {"state": "unknown", "title": "Status unavailable", "detail": ""}
 STORAGE = "Storage needs attention"
 BROKEN = "Something isn't working right now"

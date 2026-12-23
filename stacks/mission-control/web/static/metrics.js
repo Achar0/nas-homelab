@@ -25,7 +25,7 @@ export const METRICS = [
     ],
   },
   {
-    id: "diskio", label: "Disk I/O", color: "#64D2FF", format: formatBytes,
+    id: "diskio", label: "Disk activity", color: "#64D2FF", format: formatBytes,
     queries: [
       { name: "Read", expr: `sum(rate(node_disk_read_bytes_total{${DISKS}}[$w]))` },
       { name: "Write", expr: `sum(rate(node_disk_written_bytes_total{${DISKS}}[$w]))`, color: "#5E5CE6" },
@@ -41,26 +41,18 @@ export const METRICS = [
 ];
 
 // Hosted services in the rail. key = the one number on the card; chart/tiles = the expanded view.
-import { formatBitrate, formatSize, formatPlain, formatMs, formatCount } from "./lib.js";
+import { formatBitrate, formatSize, formatPlain, formatMs, formatCount, pageLink } from "./lib.js";
 
 // Links use the address the page was opened with (LAN IP, Tailscale IP or MagicDNS name all work)
-// On HTTPS pages, our own apps are linked on their HTTPS port (Home 3443, Mission Control 8843, Netwatch 8793)
-const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793 };
-const at = (port, scheme = "http") =>
-  location.protocol === "https:" && HTTPS_PORTS[port] ? `https://${location.hostname}:${HTTPS_PORTS[port]}` : `${scheme}://${location.hostname}:${port}`;
+const at = (port, scheme) => pageLink(location, port, scheme).href;
 
-// Same apps as Homepage's dock, plus Homepage itself. mono = single-colour icon (tinted by CSS)
+// Shown until the dock chosen in Home's Settings arrives, or if Home can't be reached. mono = single-colour icon (tinted by CSS)
 export const DOCK = [
-  { name: "Home", icon: "mdi-home.svg", mono: true, href: at(3001) },
-  { name: "AdGuard", icon: "adguard-home.svg", href: at(8080) },
-  { name: "qBittorrent", icon: "qbittorrent.svg", href: at(8888) },
-  { name: "AutoBangumi", icon: "mdi-television-classic.svg", mono: true, href: at(7892) },
-  { name: "Speedtest", icon: "speedtest-tracker.svg", href: at(8765) },
-  { name: "Uptime Kuma", icon: "uptime-kuma.svg", href: at(3002) },
-  { name: "Dockge", icon: "dockge.svg", href: at(5001) },
-  { name: "Netwatch", icon: "mdi-earth.svg", mono: true, href: at(8790) },
-  { name: "Glances", icon: "glances.svg", href: at(61208) },
-  { name: "UGOS", icon: "mdi-nas.svg", mono: true, href: at(9443, "https") },
+  { name: "Home", icon: "mdi-home.svg", mono: true, port: 3001 },
+  { name: "AdGuard", icon: "adguard-home.svg", port: 8080 },
+  { name: "qBittorrent", icon: "qbittorrent.svg", port: 8888 },
+  { name: "Dockge", icon: "dockge.svg", port: 5001 },
+  { name: "UGOS", icon: "mdi-nas.svg", mono: true, port: 9443, scheme: "https" },
 ];
 
 const cpu = (c) => ({ label: "CPU", expr: `mc_container_cpu_percent{name="${c}"}`, format: formatPercent });
@@ -69,7 +61,7 @@ const ram = (c) => ({ label: "Memory", expr: `mc_container_memory_bytes{name="${
 export const CARDS = [
   {
     id: "qbittorrent", href: at(8888), title: "qBittorrent", source: "qbittorrent", color: "#30D158",
-    key: { expr: "mc_qbt_upload_bytes_per_second", format: formatBytes, label: "upload" },
+    key: { expr: "mc_qbt_upload_bytes_per_second", format: formatBytes, label: "uploading now" },
     sub: { expr: "mc_qbt_seeding", text: (v) => `upload · ${formatCount(v)} seeding` },
     chart: [
       { name: "Upload", expr: "mc_qbt_upload_bytes_per_second", color: "#30D158" },
@@ -85,14 +77,14 @@ export const CARDS = [
   },
   {
     id: "adguard", href: at(8080), title: "AdGuard", source: "adguard", color: "#FF453A",
-    key: { expr: "100 * mc_adguard_blocked_24h / mc_adguard_queries_24h", format: formatPercent, label: "blocked" },
+    key: { expr: "100 * mc_adguard_blocked_24h / mc_adguard_queries_24h", format: formatPercent, label: "blocked in the last 24 h" },
     sub: { expr: "mc_adguard_queries_24h", text: (v) => `blocked · ${formatCount(v)} queries in 24 h` },
     chart: [
       { name: "Queries", expr: "mc_adguard_queries_24h", color: "#0A84FF" },
       { name: "Blocked", expr: "mc_adguard_blocked_24h", color: "#FF453A" },
     ],
     chartFormat: formatCount,
-    chartNote: "rolling 24 h totals",
+    chartNote: "24 h totals",
     tiles: [
       { label: "Blocked", expr: "100 * mc_adguard_blocked_24h / mc_adguard_queries_24h", format: formatPercent },
       { label: "Queries · 24 h", expr: "mc_adguard_queries_24h", format: formatCount },
@@ -103,7 +95,7 @@ export const CARDS = [
   },
   {
     id: "speedtest", href: at(8765), title: "Speedtest", source: "speedtest", color: "#0A84FF",
-    key: { expr: "mc_speedtest_download_bits_per_second", format: formatBitrate, label: "download" },
+    key: { expr: "mc_speedtest_download_bits_per_second", format: formatBitrate, label: "download, last test" },
     sub: { expr: "mc_speedtest_last_timestamp_seconds", ago: true, text: (ago) => `download · ${ago}` },
     chart: [
       { name: "Download", expr: "mc_speedtest_download_bits_per_second", color: "#0A84FF" },
@@ -119,7 +111,7 @@ export const CARDS = [
   },
   {
     id: "tailscale", href: "https://login.tailscale.com/admin/machines", title: "Tailscale", source: "tailscale", color: "#64D2FF",
-    key: { expr: "mc_tailscale_peers_online", format: formatCount, label: "online" },
+    key: { expr: "mc_tailscale_peers_online", format: formatCount, label: "devices online" },
     sub: { text: (v) => "devices online" },
     chart: [{ name: "Devices online", expr: "mc_tailscale_peers_online", color: "#64D2FF" }],
     chartFormat: formatCount,

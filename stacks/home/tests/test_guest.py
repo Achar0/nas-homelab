@@ -28,7 +28,7 @@ def status(data):
 
 class Status(unittest.TestCase):
     def test_all_fine(self):
-        self.assertEqual(status(inputs()), {"state": "ok", "title": "Everything's running", "detail": "All services are online"})
+        self.assertEqual(status(inputs()), {"state": "ok", "title": "Everything is working", "detail": "All services are online"})
 
     def test_named_service_down_uses_its_plain_name(self):
         s = status(inputs(kuma={"AdGuard": 0}))
@@ -97,12 +97,12 @@ class Status(unittest.TestCase):
 
     def test_stale_data_is_unknown(self):
         self.assertEqual(guest.status(inputs(), NOW, NOW - 301)["title"], "Status unavailable")
-        self.assertEqual(guest.status(inputs(), NOW, NOW - 300)["title"], "Everything's running")
+        self.assertEqual(guest.status(inputs(), NOW, NOW - 300)["title"], "Everything is working")
 
     def test_intrusions_never_reach_guests(self):
         nw = {"items": [{"ip": "203.0.113.7", "live": True, "flag": ["On blocklist"], "scope": "internet", "dir": "in", "last": NOW}]}
         s = status(inputs(netwatch=nw))
-        self.assertEqual(s["title"], "Everything's running")
+        self.assertEqual(s["title"], "Everything is working")
         self.assertNotIn("203.0.113.7", json.dumps(s))
 
     def test_a_dismissal_does_not_hide_a_live_problem(self):

@@ -44,6 +44,24 @@ SEED_SERVICES = (
 )
 
 
+# One line per built-in app: what it is for, in the owner's words. Not saved, so better wording reaches everyone.
+ABOUT = {
+    "home": "Warnings, news and numbers at a glance",
+    "mission": "How the NAS is doing, now and over time",
+    "adguard": "Blocks ads for the whole house",
+    "qbittorrent": "Downloads",
+    "autobangumi": "Fetches new episodes by itself",
+    "paperless": "Your documents, searchable",
+    "speedtest": "How fast the internet is",
+    "kuma": "Checks that every app answers",
+    "dockge": "Start, stop and update the apps",
+    "netwatch": "Who is connecting to the NAS",
+    "glances": "What the NAS is busy with right now",
+    "ugos": "Files, photos and the NAS itself",
+    "firefox": "A browser that runs on the NAS",
+}
+
+
 def feed_id(url):
     return hashlib.sha1(url.encode()).hexdigest()[:12]
 

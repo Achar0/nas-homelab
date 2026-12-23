@@ -1,6 +1,6 @@
 // Mission Control page: state, data fetching, rendering.
 // State lives in the URL hash (#cpu/24H, #card=qbittorrent/24H) so a reload keeps the view.
-import { RANGES, rateWindow, summarize, toSeries, formatTemp, formatPercent, autoRefresh, esc } from "./lib.js";
+import { RANGES, rateWindow, summarize, toSeries, formatTemp, formatPercent, autoRefresh, esc, pageLink, summaryText } from "./lib.js";
 import { METRICS, DOCK } from "./metrics.js";
 
 const $ = (id) => document.getElementById(id);
@@ -129,7 +129,7 @@ export const rangeName = { "1H": "last hour", "24H": "last 24 h", "1W": "last we
 
 export function renderRanges(el, active, onPick) {
   el.innerHTML = Object.keys(RANGES).map((r) =>
-    `<button role="tab" aria-selected="${r === active}" data-r="${r}">${r}</button>`).join("");
+    `<button role="tab" aria-selected="${r === active}" data-r="${r}" aria-label="${rangeName[r]}" title="${rangeName[r][0].toUpperCase()}${rangeName[r].slice(1)}">${r}</button>`).join("");
   el.onclick = (e) => { const b = e.target.closest("button"); if (b) onPick(b.dataset.r); };
 }
 
@@ -137,12 +137,12 @@ function seriesOf(m) {
   return m.queries.map((q) => ({ name: q.name, color: q.color || m.color }));
 }
 
-export function summaryLine(m, data, range) {
+// what: the name of the first line, when the chart has several
+export function summaryLine(m, data, range, what) {
   const s = summarize(data.ys[0]);
-  if (s.last === null) return "No data for this range yet";
-  const when = timeLabel(data.x[s.peakIndex], range);
-  return `avg <b>${m.format(s.avg)}</b> · peak <b>${m.format(s.peak)}</b> at ${when}`;
+  return summaryText(s, m.format, s.last === null ? "" : timeLabel(data.x[s.peakIndex], range), what);
 }
+const firstOf = (series) => (series.length > 1 ? series[0].name : "");
 
 export function hoverLine(series, format, data, i, range) {
   const parts = series.map((s, k) => {
@@ -170,7 +170,7 @@ async function renderFlow() {
     $("chart").querySelectorAll(".uplot").forEach((n) => n.remove());
     chart = makeChart($("chart"), series, m.format, (i) => {
       if (!current) return;
-      $("context").innerHTML = i === null ? summaryLine(m, current, state.range) : hoverLine(series, m.format, current, i, state.range);
+      $("context").innerHTML = i === null ? summaryLine(m, current, state.range, firstOf(series)) : hoverLine(series, m.format, current, i, state.range);
     }, { max: m.max ?? null, range: () => state.range });
     chartFor = key;
   }
@@ -181,10 +181,10 @@ async function renderFlow() {
     if (m.id !== state.metric || range !== state.range) return; // user moved on
     current = data;
     chart.set(data.x, data.ys);
-    $("context").innerHTML = summaryLine(m, data, range);
+    $("context").innerHTML = summaryLine(m, data, range, firstOf(series));
     $("chart").querySelector(".empty")?.remove();
   } catch {
-    $("context").textContent = "Prometheus is not answering right now";
+    $("context").textContent = "Can't read the measurements right now. Trying again every minute.";
   } finally {
     $("chart").classList.remove("fading");
   }
@@ -314,9 +314,14 @@ export function render() {
 export { state };
 
 // ---------- dock ----------
+function linkAttrs(a) {   // Home in this tab, other apps beside it
+  const l = pageLink(location, a.port, a.scheme);
+  return `href="${esc(l.href)}"${l.same ? "" : ' target="_blank" rel="noopener"'}`;
+}
+
 function buildDock(apps = DOCK) {
   $("dock").innerHTML = apps.map((a) => `
-    <a class="dock-app" href="${esc(a.href)}" target="_blank" rel="noopener" title="${esc(a.name)}">
+    <a class="dock-app" ${linkAttrs(a)} title="${esc(a.about || a.name)}">
       ${a.mono ? `<span class="dock-icon mono" style="--icon:url('icons/${esc(a.icon)}')"></span>`
                : `<span class="dock-icon"><img src="icons/${esc(a.icon)}" alt=""></span>`}
       <span class="dock-label">${esc(a.name)}</span>
@@ -330,7 +335,7 @@ export const layoutReady = Promise.race([
 ]);
 layoutReady.then((layout) => {
   if (!layout?.dock) return;
-  buildDock(layout.dock.filter((a) => a.id !== "mission").map((a) => ({ ...a, href: `${a.scheme}://${location.hostname}:${a.port}` })));
+  buildDock(layout.dock.filter((a) => a.id !== "mission"));
 });
 
 // ---------- start ----------

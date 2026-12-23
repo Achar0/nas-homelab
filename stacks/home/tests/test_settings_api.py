@@ -457,9 +457,21 @@ class Layout(ServicesBase):
 
     def test_layout_for_the_owner(self):
         data = self.req("GET", "/api/layout")[1]
-        self.assertEqual(data["dock"][0], {"id": "home", "name": "Home", "icon": "mdi-home.svg", "mono": True, "port": 3001, "scheme": "http"})
+        self.assertEqual(data["dock"][0], {"id": "home", "name": "Home", "icon": "mdi-home.svg", "mono": True, "port": 3001, "scheme": "http",
+                                           "about": settings.ABOUT["home"]})
         self.assertNotIn("firefox", [d["id"] for d in data["dock"]])
         self.assertIs(data["push"], True)
+
+    def test_every_built_in_app_says_what_it_is_for(self):
+        rows = self.req("GET", "/api/settings")[1]["services"]
+        self.assertEqual([r["id"] for r in rows if not r["about"]], [])
+        self.assertEqual({r["id"] for r in rows}, set(settings.ABOUT))
+
+    def test_an_app_nobody_described_has_an_empty_line(self):
+        sid = self.new_container()
+        rows = self.req("GET", "/api/settings")[1]["services"]
+        self.assertEqual(next(r["about"] for r in rows if r["id"] == sid), "")
+        self.assertNotIn("about", json.dumps(server.STORE.get()))   # wording lives in the code, not in the saved file
 
     def test_internal_layout_open_to_this_machine_without_login(self):
         code, data = self.req("GET", "/api/internal/layout", login=False)

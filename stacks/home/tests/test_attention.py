@@ -70,6 +70,37 @@ class Intrusion(unittest.TestCase):
         self.assertEqual(items, [])
 
 
+class WhatToDo(unittest.TestCase):
+    """Every alert says what happened in plain words and opens the app where it can be fixed."""
+    def down(self, name):
+        return by_id(run({"kuma": {name: 0}})[0], "kuma-down:")
+
+    def test_down_service_opens_dockge_to_restart_it(self):
+        it = self.down("AdGuard")
+        self.assertEqual((it["title"], it["app"]), ("AdGuard is down", "dockge"))
+        self.assertIn("restart", it["detail"].lower())
+
+    def test_ugos_apps_and_dockge_itself_open_ugos(self):
+        for name in ("qBittorrent", "Theater", "Dockge"):   # Dockge doesn't manage these
+            self.assertEqual(self.down(name)["app"], "ugos", name)
+
+    def test_drives_have_the_names_mission_control_uses(self):
+        items, *_ = run({"prom": {**PROM_OK, "smart_status": {"sda": 0, "nvme0": 0}, "drive_temp": {"sdb": 61, "sdz": 61}}})
+        titles = {i["title"] for i in items}
+        self.assertEqual(titles, {"Disk 1 is failing", "NVMe is failing", "Disk 2 is running hot", "Drive sdz is running hot"})
+
+    def test_raid_says_the_files_are_still_there(self):
+        it = by_id(run({"prom": {**PROM_OK, "md_active": 1}})[0], "raid")
+        self.assertIn("1 of 2 drives", it["detail"])
+        self.assertIn("still there", it["detail"])
+        self.assertEqual(it["app"], "ugos")
+
+    def test_low_space_opens_the_files(self):
+        it = by_id(run({"prom": {**PROM_OK, "free_ratio": 0.12}})[0], "space")
+        self.assertIn("12%", it["detail"])
+        self.assertEqual(it["app"], "ugos")
+
+
 class Kuma(unittest.TestCase):
     def test_kuma_down_2_minutes_urgent(self):
         state = {}

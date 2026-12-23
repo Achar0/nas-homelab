@@ -82,6 +82,21 @@ export const unavailable = (up, value) => up !== 1 || !ok(value);
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (v) => (v === null || v === undefined ? "" : String(v).replace(/[&<>"']/g, (c) => ESC[c]));
 
+// The line under the big number. `what` names the line that was averaged, for charts with more than one.
+export function summaryText(s, format, when, what = "") {
+  if (s.last === null) return "Nothing measured in this period yet";
+  return `${what ? `${esc(what)}: average` : "Average"} <b>${format(s.avg)}</b> · highest <b>${format(s.peak)}</b> at ${when}`;
+}
+
+// On HTTPS pages our own apps are linked on their HTTPS port (Home 3443, Mission Control 8843, Netwatch 8793).
+// same: Home and Mission Control are one place with two pages, so moving between them doesn't pile up tabs.
+// (Home's lib.js has the same function: the two pages are served separately.)
+const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793 };
+export function pageLink(loc, port, scheme = "http") {
+  const secure = loc.protocol === "https:" && HTTPS_PORTS[port];
+  return { href: secure ? `https://${loc.hostname}:${secure}` : `${scheme}://${loc.hostname}:${port}`, same: port === 3001 || port === 8800 };
+}
+
 // Settings: items in order's sequence; show:false left out, unknown ids ignored, items order doesn't name stay at the end
 export function applyLayout(items, order) {
   if (!order) return items;

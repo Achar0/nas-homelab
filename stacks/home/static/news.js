@@ -1,9 +1,9 @@
-// News carousel shared by the guest page and the owner's page: topic tabs, two cards, arrows, swipe.
+// News carousel shared by the guest page and the owner's page: topic tabs, pages of stories, arrows, swipe.
 import { esc, formatAgo, arrowAction } from "./lib.js";
 import { mountCarousel } from "./carousel.js";
 
 const $ = (id) => document.getElementById(id);
-const TOPIC_LABEL = { tech: "Tech", markets: "Markets", discoveries: "Discovery" };
+const TOPIC_LABEL = { tech: "Tech", markets: "Markets", discoveries: "Discoveries" };
 
 // topics: { key: label }. onOpen(id): record a story being opened (the owner's page only).
 export function mountNews({ getJSON, topics, onOpen, keysBlocked = () => false }) {
@@ -14,12 +14,11 @@ export function mountNews({ getJSON, topics, onOpen, keysBlocked = () => false }
   } catch { /* private mode */ }
 
   const carousel = mountCarousel($("deck"), $("track"), {
-    onIndex(i, count, visible) {
-      const last = Math.min(i + visible, count);
-      $("count").textContent = count ? `${visible > 1 && last > i + 1 ? `${i + 1}–${last}` : i + 1} / ${count}` : "0 / 0";
-      $("prev").disabled = i <= 0;
-      $("next").disabled = i >= count - visible;
-      try { sessionStorage.setItem("home.index", String(i)); } catch { /* private mode */ }
+    onMove({ first, last, count, page, pages }) {
+      $("count").textContent = !count ? "" : last > first + 1 ? `${first + 1}–${last} of ${count}` : `${first + 1} of ${count}`;
+      $("prev").disabled = page <= 0;
+      $("next").disabled = page >= pages - 1;
+      if (count) try { sessionStorage.setItem("home.index", String(first)); } catch { /* private mode */ }
     },
   });
 
@@ -28,7 +27,7 @@ export function mountNews({ getJSON, topics, onOpen, keysBlocked = () => false }
     <h3>${esc(s.title)}</h3>
     <p>${esc(s.summary)}</p>
     <footer><span>${esc(s.source)} · ${s.opened_at ? `opened ${esc(formatAgo(s.opened_at))}` : esc(formatAgo(s.published))}</span>
-      <a href="${esc(s.link)}" target="_blank" rel="noopener"${onOpen ? ` data-open="${esc(s.id)}"` : ""}>Read more ↗</a></footer>
+      <a href="${esc(s.link)}" target="_blank" rel="noopener" draggable="false" aria-label="Read: ${esc(s.title)}"${onOpen ? ` data-open="${esc(s.id)}"` : ""}>Read more ↗</a></footer>
   </article>`;
 
   function renderTopics() {
@@ -36,12 +35,14 @@ export function mountNews({ getJSON, topics, onOpen, keysBlocked = () => false }
       `<button role="tab" data-t="${k}" aria-selected="${k === topic}">${v}</button>`).join("");
   }
 
-  async function refresh(keep = true) {
+  // first: the story to start from; null keeps the page you're on
+  async function refresh(first = null) {
     let data;
     try { data = await getJSON(`/api/news?topic=${topic}`); } catch { return; }
-    const html = (data.items || []).map(storyHtml).join("") ||
-      `<div class="empty">${topic === "opened" ? "Stories you open appear here for 30 days" : data.updated ? "No stories right now" : "Fetching the news…"}</div>`;
-    carousel.set(html, keep);
+    const stories = (data.items || []).map(storyHtml);
+    $("deck").classList.toggle("no-news", !stories.length);
+    $("deck").dataset.empty = stories.length ? "" : topic === "opened" ? "Stories you open stay here for 30 days" : data.updated ? "No stories right now" : "Fetching the news…";
+    carousel.set(stories, first);
   }
 
   $("topics").addEventListener("click", (e) => {
@@ -50,7 +51,7 @@ export function mountNews({ getJSON, topics, onOpen, keysBlocked = () => false }
     topic = b.dataset.t;
     try { sessionStorage.setItem("home.topic", topic); sessionStorage.setItem("home.index", "0"); } catch { /* ignore */ }
     renderTopics();
-    refresh(false);
+    refresh(0);
   });
   if (onOpen) {
     $("track").addEventListener("click", (e) => {
@@ -69,11 +70,11 @@ export function mountNews({ getJSON, topics, onOpen, keysBlocked = () => false }
   renderTopics();
   return {
     refresh,
-    // first load: back to the card you were on
-    start: () => refresh(false).then(() => {
+    // first load: back to the stories you were on
+    start() {
       let saved = 0;
-      try { saved = Number(sessionStorage.getItem("home.index") || 0); } catch { /* private mode */ }
-      for (let i = 0; i < saved; i++) carousel.next();
-    }),
+      try { saved = Number(sessionStorage.getItem("home.index")) || 0; } catch { /* private mode */ }
+      return refresh(saved);
+    },
   };
 }

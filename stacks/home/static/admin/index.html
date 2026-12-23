@@ -11,30 +11,38 @@
   <main class="app">
     <section class="flow" aria-label="Today">
       <header class="hello">
-        <h1 id="hello">Hello</h1>
-        <p><span id="today"></span> · <a class="logout" href="/admin/settings">Settings</a> · <button class="logout" id="logout">Log out</button></p>
+        <div>
+          <h1 id="hello">Hello</h1>
+          <p id="today"></p>
+        </div>
+        <div class="hello-actions">
+          <button class="pill find" id="find" aria-haspopup="dialog" aria-keyshortcuts="/">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+            Open or search <kbd aria-hidden="true">/</kbd></button>
+          <a class="pill" href="/admin/settings">Settings</a>
+        </div>
       </header>
 
       <!-- Needs attention: pinned until dealt with -->
       <section class="attention" id="attention" aria-label="Needs attention" aria-live="polite"></section>
 
-      <!-- News: two flashcards, step one at a time -->
+      <!-- News: one page of stories at a time -->
       <section class="news" aria-label="News">
         <div class="section-head">
           <h2>News</h2>
           <div class="segmented" role="tablist" aria-label="Topic" id="topics"></div>
           <div class="pager">
-            <button class="round" id="prev" aria-label="Previous story">‹</button>
-            <span id="count">0 / 0</span>
-            <button class="round" id="next" aria-label="Next story">›</button>
+            <button class="round" id="prev" aria-label="Previous stories">‹</button>
+            <span id="count"></span>
+            <button class="round" id="next" aria-label="Next stories">›</button>
           </div>
         </div>
         <div class="deck" id="deck" tabindex="0" aria-roledescription="carousel"><div class="track" id="track"></div></div>
       </section>
 
       <!-- Media: did the episodes arrive? -->
-      <section class="arrivals" aria-label="Just arrived">
-        <h2>Just arrived</h2>
+      <section class="arrivals" aria-label="New episodes">
+        <h2>New episodes</h2>
         <div class="eps" id="eps"></div>
       </section>
     </section>
@@ -53,9 +61,21 @@
     <p class="t-note">A notification was sent to your phone.</p>
     <div class="t-actions">
       <a class="t-open" id="t-open" target="_blank" rel="noopener">Open</a>
-      <button class="t-ack" id="t-ack">Acknowledge</button>
+      <button class="t-ack" id="t-ack">Got it</button>
     </div>
   </div>
+
+  <!-- Open or search: one field for apps, settings and documents (key: /) -->
+  <dialog class="quick" id="quick" closedby="any" aria-label="Open or search">
+    <div class="quick-bar">
+      <input id="q-text" type="search" placeholder="App, setting or document" autocomplete="off" spellcheck="false" enterkeyhint="go"
+        role="combobox" aria-label="App, setting or document" aria-expanded="true" aria-controls="q-list" aria-autocomplete="list">
+      <button class="q-close" id="q-close">Close</button>
+    </div>
+    <div class="quick-list" id="q-list" role="listbox" aria-label="Results"></div>
+  </dialog>
+
+  <p class="toast" id="toast" role="status" aria-live="polite" hidden></p>
 
   <script type="module" src="app.js"></script>
 </body>

@@ -60,7 +60,5 @@
   .g-state { flex: 1 1 100%; }
   .g-num { flex: 1 1 40%; }
   .g-num b { white-space: nowrap; }
-  .eps { flex-wrap: wrap; overflow-x: visible; }
-  .ep { flex: 1 1 100%; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) { .g-ugos, .g-admin { transition: none; } }
