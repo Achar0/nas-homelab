@@ -467,6 +467,57 @@ class AppRestart(Base):
         self.assertEqual((status, json.loads(body)["error"]), (502, "AdGuard couldn't be restarted. Try from Dockge."))
 
 
+class TelegramRoutes(Base):
+    TOKEN = "123456789:" + "A" * 35
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(server.BOT.remove)
+        self.addCleanup(setattr, server.BOT, "_call", server.BOT._call)
+        server.BOT._call = lambda token, method, params=None, timeout=15: {"username": "sample_bot"}
+
+    def post(self, what, body, **kw):
+        return self.call(f"/api/telegram/{what}", "POST", **{"cookie": self.cookie(), "body": json.dumps(body), **kw})
+
+    def view(self):
+        return json.loads(self.call("/api/telegram", cookie=self.cookie())[2])
+
+    def test_needs_the_login_json_and_our_own_page(self):
+        self.assertEqual(self.call("/api/telegram")[0], 401)
+        self.assertEqual(self.post("connect", {"token": self.TOKEN}, cookie=None)[0], 401)
+        self.assertEqual(self.post("connect", {"token": self.TOKEN}, headers={"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.call("/api/telegram/remove", "POST", cookie=self.cookie())[0], 415)
+        self.assertEqual(self.view(), {"state": "off"})
+
+    def test_connect_link_and_remove(self):
+        self.assertEqual(self.post("connect", {"token": f" {self.TOKEN} "})[0], 200)
+        view = self.view()
+        self.assertEqual(view["state"], "waiting")
+        self.assertNotIn(self.TOKEN, json.dumps(view))
+        self.assertEqual(self.post("link", {})[0], 200)
+        self.assertNotEqual(self.view()["link"], view["link"])
+        self.assertEqual(self.post("morning", {"on": True})[0], 404)   # no owner yet
+        self.assertEqual(self.post("remove", {})[0], 200)
+        self.assertEqual(self.view(), {"state": "off"})
+
+    def test_mistakes_are_said_plainly(self):
+        self.assertEqual(self.post("connect", {"token": "hello"})[0], 400)
+        self.assertEqual(self.post("connect", {"token": 5})[0], 400)
+        self.assertEqual(self.post("nothing", {})[0], 400)
+
+        def offline(*a, **kw):
+            raise server.telegram.Problem("URLError")
+        server.BOT._call = offline
+        status, _, body = self.post("connect", {"token": self.TOKEN})
+        self.assertEqual((status, json.loads(body)["error"]), (502, "Couldn't reach Telegram. Try again in a minute."))
+
+    def test_the_bot_can_restart_every_app_but_home(self):
+        ids = [sid for sid, _ in server.restartable_apps()]
+        self.assertIn("adguard", ids)
+        self.assertNotIn("home", ids)
+        self.assertNotIn("ugos", ids)   # not a container
+
+
 class BackupsAndUpdates(Base):
     def setUp(self):
         super().setUp()

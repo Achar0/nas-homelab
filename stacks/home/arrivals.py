@@ -13,6 +13,7 @@ _PATH = re.compile(r"(?:^|/)(?P<show>[^/]+?) S(?P<s>\d{1,2})E(?P<e>\d{1,4})(?:-E
 _FANSUB = re.compile(r"^\[[^\]]+\]\s*(?P<show>.+?)\s+-\s+(?P<e>\d{1,4})(?:v\d)?(?:\s*[\[(].*)?(?:\.[A-Za-z0-9]+)?$")
 _YEAR = re.compile(r"^E(19|20)\d\d$")
 _BATCH = re.compile(r"^(?:\[[^\]]+\])?\[(?P<show>[^\]]+)\]\[(?P<range>\d{1,4}-\d{1,4})\]")
+_BRACKETS = re.compile(r"\[(?P<show>[^\]]+)\]\[(?P<e>\d{1,3})(?:v\d)?(?: ?END)?\]")   # [group][中文名 / Name][07][1080p]
 
 
 def show_episode(name, path):
@@ -31,6 +32,9 @@ def _show_episode(name, path):
     m = _BATCH.match(name)
     if m:
         return m["show"], m["range"]
+    m = _BRACKETS.search(name)
+    if m:
+        return m["show"].split(" / ")[-1], f"E{int(m['e']):02d}"
     base = os.path.splitext(name)[0]
     return re.sub(r"\[[^\]]*\]", "", base).strip(" -._") or base, ""
 

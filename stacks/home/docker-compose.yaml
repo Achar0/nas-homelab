@@ -29,5 +29,6 @@ services:
       - ../homepage/run:/run/docker-proxy:ro
       # When each backup last worked: only the times of these files are read (backups.py)
       - ../backup-marks:/backup-marks:ro
+      - ../autobangumi/data:/autobangumi:ro   # its list of downloaded episodes (episodes.py)
       - ../iphone-backup/data/last_success:/iphone-last-success:ro
       - ../admin-auth:/admin-auth    # admin login (not in git). The folder, so an atomic replace reaches the container

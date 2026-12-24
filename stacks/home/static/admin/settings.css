@@ -26,6 +26,7 @@
 .row .dock-icon img { width: 1.35rem; height: 1.35rem; }
 .row .dock-icon.mono::before { width: 1.2rem; height: 1.2rem; }
 .row a { font-size: 0.875rem; }
+.row small a { font-size: inherit; }
 .row small, .meta { display: block; color: var(--text-2); font-size: 0.8125rem; }
 .meta { display: inline; }
 /* Quiet text buttons for the second choice; the filled one is always the main action of its row */
@@ -53,6 +54,7 @@
 .settings input:focus-visible, .settings select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .port-input { width: 5.5rem; }
 .btn { background: var(--accent); color: #fff; font-weight: 500; border-radius: 8px; padding: 0.42rem 0.9rem; transition: transform 160ms var(--ease-out); }
+.settings a.btn { color: #fff; font-size: inherit; white-space: nowrap; }
 .btn:disabled { background: var(--tile); color: var(--text-2); cursor: default; }
 
 .stepper { display: flex; align-items: center; gap: 0.4rem; }

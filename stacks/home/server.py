@@ -5,6 +5,8 @@ Serves static/ and a small API, and runs background workers:
   attention  every 30 s    -> /api/attention (+ ntfy push for new urgent incidents)
   arrivals   every 60 s    -> /api/arrivals
   updates    once a day    -> /api/updates
+  episodes   every 5 min   -> an alert when a new episode never arrived
+  telegram   long polling  -> answers the owner's bot (telegram.py)
 State that must survive restarts (incidents, dismissals, acknowledgements) is in DATA/state.json.
 The one thing it changes outside its own files: POST /api/apps/<id>/restart restarts that app.
 Caddy asks /api/internal/check before letting anyone into another app, so one login covers them all.
@@ -35,12 +37,15 @@ import desk
 import auth
 import discovery
 import docker
+import episodes
 import feeds
 import guest
 import iptv
 import news_db
 import passkeys
+import report
 import settings
+import telegram
 import updates
 import weather
 
@@ -64,6 +69,9 @@ BACKUP_MARKS = {"iphone": E("IPHONE_MARK", "/iphone-last-success"), "pc": f"{MAR
                 "documents": f"{MARKS}/documents", "disks": f"{MARKS}/disks"}
 UPDATES_PATH = os.path.join(DATA, "updates.json")
 UPDATES_EVERY = 24 * 3600
+EPISODES_DB = E("EPISODES_DB", "/autobangumi/data.db")   # AutoBangumi's own, only read
+EPISODES_PATH = os.path.join(DATA, "episodes.json")
+TELEGRAM_PATH = os.path.join(DATA, "telegram.json")
 UA = {"User-Agent": "nas-home/1.0 (personal feed reader)"}
 
 ADMIN_STATIC = os.path.join(STATIC, "admin")
@@ -96,7 +104,7 @@ STORE = settings.Store(SETTINGS_PATH, os.path.join(HERE, "feeds.json"))
 STATE = {}
 LATEST = {"attention": {"items": [], "urgent": None, "sources_down": []}, "news": [], "news_errors": [],
           "news_updated": 0, "arrivals": {"arrived": [], "downloading": []}, "inputs": None, "inputs_at": 0, "weather": None,
-          "updates": {"items": [], "checked": 0},
+          "updates": {"items": [], "checked": 0}, "episodes": None,
           "iptv": {"lists": [], "playlist": "", "counts": None, "checked": 0, "checking": False}}
 
 
@@ -201,11 +209,27 @@ def read_mem_top():
     return (app_name(r[0]["metric"]["name"]), float(r[0]["value"][1]), r[0]["metric"]["name"]) if r else None
 
 
+RAID = E("RAID_STATE", "/sys/block/md1/md")   # what the monthly check found (scripts/nas-check.sh)
+
+
+def raid_differs():
+    """Sectors that aren't the same on both disks. None while they are being compared, or if that can't be read."""
+    def read(name):
+        with open(os.path.join(RAID, name)) as f:
+            return f.read().strip()
+    try:
+        return int(read("mismatch_cnt")) if read("sync_action") == "idle" and read("last_sync_action") == "check" else None
+    except (OSError, ValueError):
+        return None
+
+
 def read_prom():
     return {
         "md_active": prom_one('node_md_disks{device="md1",state="active"}'),
         "md_required": prom_one('node_md_disks_required{device="md1"}'),
         "smart_status": prom_by("smartctl_device_smart_status", "device"),
+        "disk_errors": prom_one("sum(node_btrfs_device_errors_total)"),
+        "raid_differs": raid_differs(),
         "drive_temp": prom_by('smartctl_device_temperature{temperature_type="current"}', "device"),
         "free_ratio": prom_one('node_filesystem_avail_bytes{mountpoint="/volume1"} / node_filesystem_size_bytes{mountpoint="/volume1"}'),
         "free_bytes": prom_one('node_filesystem_avail_bytes{mountpoint="/volume1"}'),
@@ -403,7 +427,8 @@ DESK_NOTE = "Schermo della scrivania"
 
 # ---------- workers ----------
 def gather_inputs(now):
-    inputs, down = {"containers": None, "broken": None, "stuck": None, "backups": backups.read(BACKUP_MARKS)}, []
+    inputs, down = {"containers": None, "broken": None, "stuck": None, "episodes": LATEST["episodes"],
+                    "backups": backups.read(BACKUP_MARKS)}, []
     if now - LATEST["arrivals"].get("updated", 0) < ARRIVALS_STALE:
         inputs["stuck"] = LATEST["arrivals"]["downloading"]
     try:
@@ -474,6 +499,32 @@ def arrivals_tick():
     LATEST["arrivals"] = {**arrivals.build(qbt.torrents(), time.time()), "updated": time.time()}
 
 
+def write_json(path, data):
+    with open(path + ".part", "w") as f:
+        json.dump(data, f)
+    os.replace(path + ".part", path)
+
+
+EPISODES_FEEDS_EVERY = 3600   # the feeds belong to someone else's site; AutoBangumi's own list costs nothing
+_episodes_read = {"at": 0}
+
+
+def episodes_tick():
+    LATEST["episodes"] = None   # until this look succeeds, nothing is claimed
+    now = time.time()
+    try:
+        with open(EPISODES_PATH) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    due = now - _episodes_read["at"] >= EPISODES_FEEDS_EVERY
+    found = episodes.check(episodes.read(EPISODES_DB), get_limited if due else None, state, now, log)
+    write_json(EPISODES_PATH, state)
+    LATEST["episodes"] = found
+    if due:
+        _episodes_read["at"] = now
+
+
 def update_rows(containers):
     """What updates.check needs to know about each running container."""
     rows = []
@@ -494,9 +545,7 @@ def updates_tick():
     if time.time() - LATEST["updates"]["checked"] < UPDATES_EVERY:
         return
     LATEST["updates"] = {"items": updates.check(update_rows(read_containers()), log=log), "checked": time.time()}
-    with open(UPDATES_PATH + ".part", "w") as f:
-        json.dump(LATEST["updates"], f)
-    os.replace(UPDATES_PATH + ".part", UPDATES_PATH)
+    write_json(UPDATES_PATH, LATEST["updates"])
 
 
 def load_updates():
@@ -770,6 +819,83 @@ def weather_tick():
     LATEST["weather_details"] = {**weather.details(raw, now), "fetched": time.time()}   # the desk's weather screen
 
 
+# ---------- the Telegram bot: what it can say and do (texts in report.py) ----------
+def restartable_apps():
+    """[(id, name)]. Never Home: the bot lives in it."""
+    return [(s["id"], s["name"]) for s in STORE.get()["services"] if s["container"] and s["id"] != "home" and s["state"] == "known"]
+
+
+def restart_container(row):
+    """True if Docker did it."""
+    log("restarting", row["container"], "as asked")
+    try:
+        docker.restart(row["container"])
+    except (OSError, ValueError) as e:
+        log("restart failed:", e)
+        return False
+    return True
+
+
+def say_restart(sid):
+    row = next(x for x in STORE.get()["services"] if x["id"] == sid)
+    return f"{row['name']} was restarted." if restart_container(row) else f"{row['name']} couldn't be restarted. Try from Dockge."
+
+
+def pending_updates():
+    return len({u["stack"] or u["name"] for u in updates_view()["items"]})
+
+
+def say_status():
+    cpu = prom_one('100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[2m])))')
+    return report.status(LATEST["attention"], (LATEST["inputs"] or {}).get("prom"), cpu, pending_updates())
+
+
+def say_services():
+    inputs = LATEST["inputs"] or {}
+    if inputs.get("containers") is None:
+        raise OSError("docker proxy unavailable")
+    rows = [(s["name"], s["container"], s["running"]) for s in STORE.get()["services"] if s["container"] and s["state"] == "known"]
+    return report.services(rows, {b["container"]: b["why"] for b in inputs["broken"] or []},
+                           [name for name, up in (inputs.get("kuma") or {}).items() if up == 0])
+
+
+def say_speed():
+    day = lambda name: prom_one(f"last_over_time(mc_speedtest_{name}[1d])")  # noqa: E731
+    now = time.time()
+    return report.speed(day("download_bits_per_second"), day("upload_bits_per_second"), day("ping_ms"), speed_median(now),
+                        day("last_timestamp_seconds"), now)
+
+
+def say_net():
+    return report.net(json.loads(get(NETWATCH + "/api/state"))["summary"])
+
+
+def say_dns():
+    top = prom_vector("mc_adguard_top_blocked")
+    return report.dns(prom_one("mc_adguard_queries_24h"), prom_one("mc_adguard_blocked_24h"), prom_one("mc_adguard_latency_seconds"),
+                      top[0]["metric"].get("domain") if top else None)
+
+
+def say_torrents():
+    return report.torrents(LATEST["arrivals"], time.time())
+
+
+def say_backups():
+    now = time.time()
+    return report.backups(backups.view(backups.read(BACKUP_MARKS), now), now)
+
+
+def say_morning():
+    now = time.time()
+    return report.morning(LATEST["attention"], LATEST["arrivals"], weather.fresh(LATEST["weather"], now), now)
+
+
+BOT = telegram.Bot(TELEGRAM_PATH, {
+    "status": ("Status", say_status), "services": ("Apps", say_services), "torrents": ("Downloads", say_torrents),
+    "speed": ("Internet speed", say_speed), "dns": ("Ad blocking", say_dns), "net": ("Connections", say_net),
+    "backups": ("Backups", say_backups)}, restartable_apps, say_restart, say_morning, log=log)
+
+
 def feeds_loop():
     while True:
         FEEDS_WAKE.clear()   # before fetching: a change made during the fetch runs it again
@@ -924,13 +1050,37 @@ class Handler(SimpleHTTPRequestHandler):
         row = next((x for x in STORE.get()["services"] if x["id"] == sid), None)
         if row is None or not row["container"] or sid == "home":   # Home couldn't answer while it restarts itself
             return self.send_error(404)
-        log("restarting", row["container"], "as asked")
-        try:
-            docker.restart(row["container"])
-        except (OSError, ValueError) as e:
-            log("restart failed:", e)
+        if not restart_container(row):
             return self.json({"error": f"{row['name']} couldn't be restarted. Try from Dockge."}, 502)
         return self.json({"ok": True})
+
+    def telegram_post(self, parts):
+        """Settings, Alerts: connect the bot, a new link, the morning summary, disconnect."""
+        if self.refuse_form():
+            return None
+        body = self.read_json(1024)
+        if body is None:
+            return None
+        try:
+            if parts == ["connect"] and isinstance(body.get("token"), str):
+                BOT.connect(body["token"].strip())
+                return self.json({"ok": True})
+            if parts == ["link"]:
+                return self.json({"ok": True}) if BOT.new_link() else self.send_error(404)
+            if parts == ["morning"] and isinstance(body.get("on"), bool):
+                return self.json({"ok": True}) if BOT.set_morning(body["on"]) else self.send_error(404)
+            if parts == ["remove"]:
+                BOT.remove()
+                return self.json({"ok": True})
+        except telegram.Refused:
+            return self.json({"error": "Telegram doesn't know that token. Copy it again from @BotFather."}, 400)
+        except telegram.Problem as e:
+            log("telegram not connected:", e)
+            return self.json({"error": "Couldn't reach Telegram. Try again in a minute."}, 502)
+        except OSError as e:
+            log("telegram settings not saved:", e.__class__.__name__)
+            return self.json({"error": "Couldn't save the change on the NAS."}, 503)
+        return self.json({"error": "bad request"}, 400)
 
     def is_admin_file(self):
         """Judged on the resolved file, so /%61dmin/ or /x/../admin/ can't slip past."""
@@ -1020,11 +1170,13 @@ class Handler(SimpleHTTPRequestHandler):
                 data = {**data, "items": DEMO_MANY + data["items"], "urgent": None}
             services = STORE.get()["services"]
             data["items"] = [{**i, "restart": attention.restartable(i, services)} for i in data["items"]]
-            return self.json({**data, "updates": len({u["stack"] or u["name"] for u in updates_view()["items"]})})
+            return self.json({**data, "updates": pending_updates()})
         if path == "/api/backups":
             return self.json({"items": backups.view(backups.read(BACKUP_MARKS), time.time())})
         if path == "/api/updates":
             return self.json(updates_view())
+        if path == "/api/telegram":
+            return self.json(BOT.view())
         if path == "/api/news":   # stories whose link you opened, last 30 days, most recent first
             items = news_db.history(NEWS_DB, opened_only=True, since=time.time() - 30 * 86400)
             return self.json({"items": items, "updated": time.time(), "errors": []})
@@ -1448,6 +1600,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.iptv_post(parts[2:])
         if len(parts) == 4 and parts[:2] == ["api", "apps"] and parts[3] == "restart":
             return self.restart_app(urllib.parse.unquote(parts[2]))
+        if parts[:2] == ["api", "telegram"]:
+            return self.telegram_post(parts[2:])
         if parts[:2] == ["api", "settings"]:
             return self.settings_post([urllib.parse.unquote(x) for x in parts[2:]])
         if len(parts) == 4 and parts[:2] == ["api", "news"] and parts[3] == "open":
@@ -1494,9 +1648,10 @@ if __name__ == "__main__":
     load_iptv()
     load_updates()
     auth.startup_check(log)
-    for fn, every in ((attention_tick, 30), (arrivals_tick, 60), (weather_tick, 1800), (updates_tick, 3600)):
+    for fn, every in ((attention_tick, 30), (arrivals_tick, 60), (weather_tick, 1800), (updates_tick, 3600), (episodes_tick, 300)):
         threading.Thread(target=loop, args=(fn, every), daemon=True).start()
     threading.Thread(target=feeds_loop, daemon=True).start()
+    threading.Thread(target=BOT.run, daemon=True).start()
     IPTV_WAKE.set()   # first look right after starting
     threading.Thread(target=iptv_loop, daemon=True).start()
     log("home on port", PORT)

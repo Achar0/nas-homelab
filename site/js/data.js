@@ -38,9 +38,12 @@ window.HOMELAB = {
     },
     {
       id: "remote", label: "Away from home", sub: "phone on Tailscale", icon: "phone", col: 0, row: 0,
-      needs: ["internet", "tailscale"], soft: ["caddy"],
+      needs: ["internet", "tailscale"], soft: ["caddy", "adguard"],
       facts: { "Reaches": "192.168.1.x through the subnet route", "Name": "<nas-name>.<tailnet>.ts.net" },
-      notes: ["MagicDNS gives the tailnet address, so HTTPS and passkeys work from anywhere."],
+      notes: [
+        "MagicDNS gives the tailnet address, so HTTPS and passkeys work from anywhere.",
+        "With the NAS as the tailnet's DNS, AdGuard blocks ads here too. If the NAS is off, switch Tailscale off on the phone.",
+      ],
       onFail: "Only this device is affected.",
     },
     {
@@ -100,6 +103,7 @@ window.HOMELAB = {
       needs: ["nas"], soft: ["internet"],
       facts: { "Binds": "192.168.1.14:53 only (dnsmasq clash)", "Lists": "AdGuard DNS, HaGeZi Pro + TIF, anti-AD", "RAM": "~600 MB" },
       notes: [
+        "adguard-away, a small forwarder on the Tailscale address, brings it to devices away from home. Separate, so the DNS at home never depends on it.",
         "Rewrite <nas-name>.<tailnet>.ts.net → 192.168.1.14 so passkeys work at home without Tailscale.",
         "Can't remove first-party banners; use Brave Shields for those.",
       ],
@@ -109,11 +113,13 @@ window.HOMELAB = {
     // Own apps
     {
       id: "home", label: "Home", sub: ":3001 · guest / admin / TV", icon: "home", col: 3, row: 0,
-      needs: ["nas", "volume"], soft: ["proxy", "prometheus", "netwatch", "kuma", "qbit", "adguard"],
+      needs: ["nas", "volume"], soft: ["proxy", "prometheus", "netwatch", "kuma", "qbit", "adguard", "autobangumi", "internet"],
       facts: { "Guest": "status, news, downloads", "Admin": "/admin/ · passkeys or password", "TV": "/tv · /iptv.m3u" },
       notes: [
         "Owner's page: attention cards with urgent takeover + ntfy push, news, arrivals, IPTV lists, dock.",
         "Restarts an app from its alert, shows when each backup last worked, and checks once a day for newer versions.",
+        "Reads AutoBangumi's list and its feeds, and says when a new episode never arrived.",
+        "The Telegram bot lives here: it asks Telegram for messages, so no port is open, and answers only the owner.",
       ],
       onFail: "Guests and the TV idle page go blank, and the apps' HTTPS addresses stop (they ask Home who you are). Uptime Kuma's Home monitor fires.",
     },
@@ -255,6 +261,7 @@ window.HOMELAB = {
     { a: "router", b: "nas", type: "lan", label: "eth0" },
     { a: "remote", b: "internet", type: "wan" },
     { a: "remote", b: "tailscale", type: "tunnel", label: "WireGuard" },
+    { a: "tailscale", b: "adguard", type: "dns", label: "adguard-away" },
     { a: "tailscale", b: "internet", type: "tunnel", quiet: true },
 
     { a: "clients", b: "adguard", type: "dns", label: "DNS :53" },
@@ -284,6 +291,8 @@ window.HOMELAB = {
     { a: "home", b: "kuma", type: "app", quiet: true },
     { a: "home", b: "netwatch", type: "app" },
     { a: "home", b: "qbit", type: "app" },
+    { a: "home", b: "autobangumi", type: "app", quiet: true, label: "missing episodes" },
+    { a: "home", b: "internet", type: "push", quiet: true, label: "ntfy, Telegram" },
     { a: "home", b: "proxy", type: "docker", quiet: true },
     { a: "mission", b: "prometheus", type: "metrics" },
     { a: "mission", b: "netwatch", type: "app" },
@@ -336,6 +345,16 @@ window.HOMELAB = {
         "The phone opens https://…:3443.",
         "Caddy terminates TLS with the Tailscale certificate and proxies to Home on 127.0.0.1:3001.",
         "Home fills in live numbers from Prometheus, Netwatch and qBittorrent.",
+      ],
+    },
+    {
+      id: "telegram", title: "Asking the NAS on Telegram",
+      path: ["remote", "internet", "home", "prometheus"],
+      steps: [
+        "You send /status to your own bot, from anywhere.",
+        "Home keeps a question open with Telegram, so the message arrives without any port open on the router.",
+        "Home checks that the chat is the owner's; anyone else gets no answer.",
+        "It answers with the numbers it already has from Prometheus. A restart needs a second tap.",
       ],
     },
     {

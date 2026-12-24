@@ -19,6 +19,7 @@ PUSH_CAP_PER_HOUR = 10         # and never more than 10 urgent pushes an hour in
 LEVELS = {"urgent": 0, "normal": 1}
 MEMORY_FREE_PCT = 10            # below this the NAS starts to stall; in normal use it never goes under 23
 MEMORY_URGENT_S = 120
+EPISODES_STOPPED_S = 6 * 3600    # AutoBangumi normally looks every 15 minutes
 STUCK_S = 12 * 3600            # a download nobody has sent anything for
 UGOS_APPS = ("qbittorrent", "theater", "firefox", "dockge")   # restarted from UGOS: Dockge doesn't manage these (or itself)
 DRIVES = {"sda": "Disk 1", "sdb": "Disk 2", "nvme0": "NVMe"}   # the names Mission Control shows
@@ -72,6 +73,15 @@ def _prom(p, now, rules):
         if ok == 0:
             out.append(_cond(f"smart:{dev}", "prom", "urgent", f"{_drive(dev)} is failing",
                              "Its own health check failed. Back up what matters, then replace it.", "ugos"))
+    # Found while reading, mostly by the monthly check. The count is in the id: more damage is a new alert
+    if p.get("disk_errors"):
+        n = int(p["disk_errors"])
+        out.append(_cond(f"damage:{n}", "prom", "urgent", "Some files are damaged",
+                         f"The disks gave back wrong data {n} time{'s' if n > 1 else ''}. On the PC, scripts/nas-check.sh status says which files: "
+                         "bring those back from a snapshot.", "ugos"))
+    if p.get("raid_differs"):
+        out.append(_cond("raid-differs", "prom", "normal", "The two disks aren't identical",
+                         f"{max(1, round(p['raid_differs'] / 2))} KB differ. Your files still open. Run the disk check again: if this stays, a disk may be wearing out.", "ugos"))
     for dev, t in (p.get("drive_temp") or {}).items():
         if t is not None and t > rules["hot_c"]:
             out.append(_cond(f"hot:{dev}", "prom", "normal", f"{_drive(dev)} is running hot",
@@ -114,6 +124,20 @@ def _stuck(downloads, now, rules):
     return out
 
 
+def _episodes(e, now, rules):
+    """e: what episodes.check() found. A restart makes AutoBangumi look again at once."""
+    def card(cid, title, detail, since=None):
+        return _cond(cid, "autobangumi", "normal", title, detail, "autobangumi", since=since, container="autobangumi-7892")
+
+    if e["looked"] and now - e["looked"] > EPISODES_STOPPED_S:   # then nothing else here can be trusted
+        return [card("episodes-stopped", "New episodes aren't being looked for",
+                     f"AutoBangumi last looked {round((now - e['looked']) / 3600)} hours ago. A restart usually fixes it.")]
+    out = [card(f"episodes-feed:{host}", "The episode list can't be read",
+                f"{host} hasn't answered AutoBangumi for hours. New episodes will come when it's back.") for host in e["failing"]]
+    return out + [card(f"episode:{m['name']}", "An episode didn't download",
+                       f"{m['name']} is out, but AutoBangumi couldn't get it. Press Restart to try again.", m["since"]) for m in e["missing"]]
+
+
 def _backups(marks, now, rules):
     out = []
     for b in backups.view(marks, now):
@@ -125,8 +149,10 @@ def _backups(marks, now, rules):
     return out
 
 
-RULES = {"netwatch": _netwatch, "kuma": _kuma, "prom": _prom, "restarts": _restarts, "broken": _broken, "stuck": _stuck, "backups": _backups}
-SRC_OF_INPUT = {"netwatch": "netwatch", "kuma": "kuma", "prom": "prom", "restarts": "docker", "broken": "docker", "stuck": "qbt", "backups": "backups"}
+RULES = {"netwatch": _netwatch, "kuma": _kuma, "prom": _prom, "restarts": _restarts, "broken": _broken, "stuck": _stuck, "episodes": _episodes,
+         "backups": _backups}
+SRC_OF_INPUT = {"netwatch": "netwatch", "kuma": "kuma", "prom": "prom", "restarts": "docker", "broken": "docker", "stuck": "qbt", "episodes": "autobangumi",
+                "backups": "backups"}
 
 
 def restartable(item, services):
@@ -194,7 +220,7 @@ def evaluate(inputs, state, now, rules=DEFAULT_RULES):
     for cid, inc in list(incidents.items()):
         if inc.get("src") in known_srcs:
             inc["src_seen"] = now
-        elif inc.get("resolved_at") is None and cid != "raid" and not cid.startswith("smart:"):
+        elif inc.get("resolved_at") is None and cid != "raid" and not cid.startswith(("smart:", "damage:")):
             # a failing drive stays listed until something says it is fine
             if now - inc.setdefault("src_seen", now) > KEEP_UNCHECKED:
                 del incidents[cid]

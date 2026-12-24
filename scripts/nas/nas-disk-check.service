@@ -1,0 +1,9 @@
+[Unit]
+Description=Monthly disk check (btrfs scrub, then RAID compare)
+RequiresMountsFor=/volume1
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nas-disk-check
+Nice=19
+IOSchedulingClass=idle

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Reads every file on the NAS once and compares the two disks. Installed on the NAS by scripts/nas-check.sh
+# and started by nas-disk-check.timer. Home shows what it finds (stacks/home/attention.py), so nothing is sent from here.
+set -euo pipefail
+VOL=/volume1
+MD=/sys/block/md1/md     # the data array (RAID 1 today; same name after the RAID 5 migration)
+MARK=/volume1/docker/backup-marks/disks
+
+exec 9>/run/nas-disk-check.lock
+flock -n 9 || { echo "Already running."; exit 0; }
+[ "$(cat $MD/sync_action)" = idle ] || { echo "The RAID is busy ($(cat $MD/sync_action)): not now."; exit 1; }
+
+# One after the other: together they would slow each other down.
+# 1. btrfs reads everything and compares it with its checksums. Exit code 3 = damage found: go on, Home reports it.
+btrfs scrub start -B "$VOL" || [ $? -eq 3 ]
+# 2. md compares the disks. Writing "check" only starts it, so wait for the end.
+echo check > $MD/sync_action
+sleep 10
+while [ "$(cat $MD/sync_action)" = check ]; do sleep 60; done
+echo "Sectors that differ between the disks: $(cat $MD/mismatch_cnt)"
+touch "$MARK"

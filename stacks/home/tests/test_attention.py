@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import attention  # noqa: E402
 
 NOW = 1_800_000_000
-EMPTY = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "broken": None, "stuck": None, "backups": None}
+EMPTY = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "broken": None, "stuck": None, "episodes": None, "backups": None}
 
 
 def run(inputs, state=None, now=NOW, rules=attention.DEFAULT_RULES):
@@ -407,6 +407,60 @@ class FollowsTheRules(unittest.TestCase):
         self.assertIsNone(self.urgent_after(attack, 60, intrusion_min=3))
         self.assertIsNotNone(self.urgent_after(attack, 60, intrusion_min=1))
 
+
+
+class DiskCheck(unittest.TestCase):
+    def cards(self, state=None, **more):
+        return run({"prom": {**PROM_OK, **more}}, state)
+
+    def test_nothing_found(self):
+        self.assertEqual(self.cards(disk_errors=0.0, raid_differs=0)[0], [])
+        self.assertEqual(self.cards(disk_errors=None, raid_differs=None)[0], [])
+
+    def test_damaged_files_are_urgent_and_more_of_them_is_news(self):
+        items, urgent, pushes, state = self.cards(disk_errors=1.0)
+        self.assertEqual((urgent["title"], len(pushes)), ("Some files are damaged", 1))
+        self.assertIn("1 time.", items[0]["detail"])
+        attention.dismiss(state, "damage:1")
+        self.assertEqual(self.cards(state, disk_errors=1.0)[0], [])
+        self.assertEqual(self.cards(state, disk_errors=3.0)[1]["id"], "damage:3")
+
+    def test_disks_that_differ_are_a_warning(self):
+        items, urgent, _, _ = self.cards(raid_differs=256)
+        self.assertEqual((items[0]["id"], items[0]["level"], urgent), ("raid-differs", "normal", None))
+        self.assertIn("128 KB", items[0]["detail"])
+
+
+class Episodes(unittest.TestCase):
+    FINE = {"missing": [], "looked": NOW - 600, "failing": []}
+
+    def cards(self, state=None, now=NOW, **more):
+        return run({"episodes": {**self.FINE, **more}}, state, now)
+
+    def test_nothing_to_say(self):
+        self.assertEqual(self.cards()[0], [])
+
+    def test_a_missing_episode_is_a_warning_with_a_restart(self):
+        items, urgent, pushes, state = self.cards(missing=[{"name": "Sample Show E02", "since": NOW - 7 * 3600}])
+        card = by_id(items, "episode:")
+        self.assertEqual((card["level"], card["app"], card["since"]), ("normal", "autobangumi", NOW - 7 * 3600))
+        self.assertIn("Sample Show E02", card["detail"])
+        self.assertEqual((urgent, pushes), (None, []))
+        services = [{"id": "autobangumi", "name": "AutoBangumi", "container": "autobangumi-7892"}]
+        self.assertEqual(attention.restartable(card, services), "autobangumi")
+        self.assertTrue(by_id(self.cards(state)[0], "episode:")["resolved"])
+
+    def test_when_autobangumi_stops_looking_only_that_is_said(self):
+        items = self.cards(looked=NOW - 8 * 3600, missing=[{"name": "Sample Show E02", "since": NOW}], failing=["feeds.example"])[0]
+        self.assertEqual([i["id"] for i in items], ["episodes-stopped"])
+        self.assertIn("8 hours", items[0]["detail"])
+
+    def test_a_feed_that_does_not_answer(self):
+        self.assertIn("feeds.example", by_id(self.cards(failing=["feeds.example"])[0], "episodes-feed:")["detail"])
+
+    def test_unknown_changes_nothing(self):
+        state = self.cards(failing=["feeds.example"])[3]
+        self.assertFalse(run({}, state)[0][0]["resolved"])
 
 
 if __name__ == "__main__":
