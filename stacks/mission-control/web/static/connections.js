@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const EXPANDED_MS = 5000;
 // Netwatch: its HTTPS port (8793) on HTTPS pages, the plain port (8790) otherwise
 const netwatchUrl = location.protocol === "https:" ? `https://${location.hostname}:8793` : `http://${location.hostname}:8790`;
-let netState = null, preview = null, big = null, timer = null;
+let netState = null, preview = null, previewFailed = false, big = null, timer = null;
 
 async function fetchState() {
   const r = await fetch("/api/netwatch");
@@ -43,8 +43,9 @@ export const connections = {
       $("cs-connections").textContent = "not answering";
       return;
     }
-    if (!preview && typeof Globe !== "undefined") {
-      try { preview = mountGlobe($("globe-preview"), { interactive: false }); } catch { preview = null; }
+    if (!preview && !previewFailed && typeof Globe !== "undefined") {
+      try { preview = mountGlobe($("globe-preview"), { interactive: false }); }
+      catch { preview = null; previewFailed = true; $("globe-preview").innerHTML = ""; }
     }
     preview?.update(netState);
   },

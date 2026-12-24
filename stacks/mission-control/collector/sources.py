@@ -35,6 +35,13 @@ def parse_docker(containers, stats):
     return out
 
 
+def _float(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def parse_qbt(transfer, torrents, maindata):
     state = maindata.get("server_state", {})
     return [
@@ -42,7 +49,7 @@ def parse_qbt(transfer, torrents, maindata):
         ("mc_qbt_download_bytes_per_second", {}, transfer["dl_info_speed"]),
         ("mc_qbt_seeding", {}, sum(t["state"] in SEEDING_STATES for t in torrents)),
         ("mc_qbt_uploaded_session_bytes", {}, transfer["up_info_data"]),
-        ("mc_qbt_ratio", {}, float(state.get("global_ratio", 0) or 0)),
+        ("mc_qbt_ratio", {}, _float(state.get("global_ratio"))),
     ]
 
 
@@ -59,7 +66,9 @@ def parse_adguard(stats):
 
 
 def parse_speedtest(latest):
-    d = latest["data"]
+    d = (latest or {}).get("data")
+    if not isinstance(d, dict) or any(d.get(k) is None for k in ("download_bits", "upload_bits", "ping")):
+        return []
     # Speedtest Tracker gives download/upload in bytes/s and *_bits in bits/s: use the bits fields
     out = [
         ("mc_speedtest_download_bits_per_second", {}, d["download_bits"]),
