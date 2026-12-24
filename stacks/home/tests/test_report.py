@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -14,15 +15,29 @@ QUIET = {"arrived": [], "downloading": []}
 class Report(unittest.TestCase):
     def test_status(self):
         prom = {"free_bytes": 2.1e12, "free_ratio": 0.56, "mem_free_pct": 34.4, "drive_temp": {"sdb": 40, "sda": 38}}
-        self.assertEqual(report.status(FINE, prom, 12.3, 1).splitlines(), [
+        self.assertEqual(report.status(FINE, prom, 12.3, 1, NOW).splitlines(), [
             "🟢 Everything is working", "", "Free space: 2.1 TB (56%)", "Memory: 34% free", "Processor: 12% busy",
             "Disks: 38 °C, 40 °C", "Updates: 1 app has a newer version"])
 
+    def test_status_says_why_the_disks_are_noisy(self):
+        half_past_one = time.mktime((2026, 12, 25, 1, 28, 0, 0, 0, -1))
+        work = {"work": "check", "done": 0.843, "ends": half_past_one}
+        now = half_past_one - 2 * 3600
+        self.assertIn("Checking the disks until about 01:30 (84% done). You can hear them, and the NAS is a bit slower.",
+                      report.status(FINE, {"raid_work": work}, None, 0, now))
+        self.assertEqual(report.disks(work, now), "Checking the disks until about 01:30")
+        self.assertEqual(report.disks(work, half_past_one - 600), "Checking the disks, almost done")
+        self.assertEqual(report.disks({**work, "ends": None}, now), "Checking the disks")
+        self.assertEqual(report.disks({**work, "work": "resync"}, now), "Syncing the disks until about 01:30")
+        self.assertEqual(report.disks({**work, "work": "recover"}, now), "Rebuilding the RAID until about 01:30")
+        self.assertEqual(report.disks(work, now - 86400), "Checking the disks until about 01:30 on Friday")   # not the next 01:30
+        self.assertIsNone(report.disks(None, now))
+
     def test_status_says_what_is_wrong_and_what_it_cannot_know(self):
-        text = report.status({"items": [CARD, {**CARD, "resolved": True}], "sources_down": ["kuma"]}, None, None, 0)
+        text = report.status({"items": [CARD, {**CARD, "resolved": True}], "sources_down": ["kuma"]}, None, None, 0, NOW)
         self.assertTrue(text.startswith("🔴 1 thing needs attention\n\nAdGuard is down\n"))
         self.assertIn("can't check whether the apps answer", text)
-        self.assertNotIn("Everything is working", report.status({**FINE, "sources_down": ["prom"]}, None, None, 0))
+        self.assertNotIn("Everything is working", report.status({**FINE, "sources_down": ["prom"]}, None, None, 0, NOW))
 
     def test_services_put_the_broken_ones_first(self):
         rows = [("AdGuard", "adguard", True), ("Paperless", "paperless", True), ("Speedtest", "speed", False), ("Dockge", "dockge", True)]
@@ -67,6 +82,8 @@ class Report(unittest.TestCase):
             "Good morning.", "", "3 °C, overcast. Bring an umbrella", "🟢 Everything is working",
             "New: Show E01, Show E02, Show E03, Show E04, Show E05 and 2 more"])
         self.assertNotIn("New", report.morning(FINE, QUIET, None, NOW))
+        busy = {"raid_work": {"work": "check", "done": 0.2, "ends": None}}   # the monthly check starts at night
+        self.assertEqual(report.morning(FINE, QUIET, None, NOW, busy).splitlines()[-1], "Checking the disks")
 
 
 if __name__ == "__main__":

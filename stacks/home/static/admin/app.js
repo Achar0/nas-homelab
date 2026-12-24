@@ -99,7 +99,7 @@ function drawAttention() {
   el.classList.toggle("single", items.length === 1);
   const quiet = quietLine(shown), updates = updatesLine(shown?.updates);
   const html = items.length ? items.map(attCard).join("")
-    : `<p class="quiet"><span class="dot${quiet.ok ? "" : " unsure"}"></span>${esc(quiet.text)}${updates ? ` · <a href="/admin/settings#updates">${updates}</a>` : ""}</p>`;
+    : `<p class="quiet"><span class="dot${quiet.ok ? "" : " unsure"}"></span>${esc(quiet.text)}${shown?.disks ? ` · ${esc(shown.disks)}` : ""}${updates ? ` · <a href="/admin/settings#updates">${updates}</a>` : ""}</p>`;
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }   // same content: leave focus and screen readers alone
 }
 
@@ -305,7 +305,7 @@ async function applySettings() {
   refreshRail();
   const apps = layout.dock.filter((a) => a.id !== "home");
   buildDock(apps);
-  quick.setApps(apps);
+  quick.setApps([...apps, ...layout.others]);
 }
 
 // ---------- open or search ----------

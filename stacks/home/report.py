@@ -2,6 +2,7 @@
 
 Telegram's servers can read these messages: no addresses of the NAS and no document names go in here.
 """
+import time
 
 DOWN, UP, UNSURE = "🔴", "🟢", "⚪️"
 SOURCES = {"netwatch": "connections", "kuma": "whether the apps answer", "prom": "disks and memory", "restarts": "restarts"}
@@ -43,11 +44,30 @@ def headline(attention):
     return "\n".join(out)
 
 
-def status(attention, prom, cpu, updates):
+WORK = {"check": "Checking the disks", "repair": "Syncing the disks", "resync": "Syncing the disks",
+        "recover": "Rebuilding the RAID", "reshape": "Rebuilding the RAID"}
+
+
+def disks(work, now):
+    """Why the disks have been noisy for hours, and until when. None if nothing keeps them busy."""
+    if not work:
+        return None
+    text, ends = WORK[work["work"]], work["ends"]
+    if ends is None:
+        return text
+    if ends - now < 900:
+        return f"{text}, almost done"
+    ends = round(ends / 1800) * 1800   # to the half hour: it is an estimate
+    return f"{text} until about {time.strftime('%H:%M' if ends - now < 20 * 3600 else '%H:%M on %A', time.localtime(ends))}"
+
+
+def status(attention, prom, cpu, updates, now):
     p = prom or {}
+    work = p.get("raid_work")
     temps = [f"{round(t)} °C" for _, t in sorted((p.get("drive_temp") or {}).items()) if t is not None]
     return _lines(
         headline(attention), "",
+        f"{disks(work, now)} ({int(work['done'] * 100)}% done). You can hear them, and the NAS is a bit slower.\n" if work else None,
         f"Free space: {p['free_bytes'] / 1e12:.1f} TB ({round(p['free_ratio'] * 100)}%)" if p.get("free_bytes") and p.get("free_ratio") else None,
         f"Memory: {round(p['mem_free_pct'])}% free" if p.get("mem_free_pct") is not None else None,
         f"Processor: {round(cpu)}% busy" if cpu is not None else None,
@@ -110,9 +130,10 @@ def backups(rows, now):
     return _lines(*(f"{DOWN if r['late'] else UP} {r['name']}: {ago(r['last'], now)}" + (f"\n{r['how']}" if r["late"] else "") for r in rows))
 
 
-def morning(attention, arrivals, weather, now):
-    """Short on purpose: the weather, what is wrong, and the episodes that came overnight."""
+def morning(attention, arrivals, weather, now, prom=None):
+    """Short on purpose: the weather, what is wrong, why the disks are noisy, and the episodes that came overnight."""
     w = weather and weather["now"]
     new = [f"{a['show']} {a['ep']}".rstrip() for a in arrivals["arrived"] if now - a["at"] < 86400]
     return _lines("Good morning.", "", f"{w['temp']} °C, {w['en'].lower()}. {weather['tip']['en']}" if w else None, headline(attention),
+                  disks((prom or {}).get("raid_work"), now),
                   f"New: {', '.join(new[:5])}{f' and {len(new) - 5} more' if len(new) > 5 else ''}" if new else None)

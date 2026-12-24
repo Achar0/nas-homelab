@@ -32,7 +32,7 @@ export function mountQuick({ apps, blocked, restart }) {
   let sure = null;   // the app whose Restart was picked once: the second time does it
 
   function setApps(all) {
-    items = [...all.map((a) => {
+    items = [...all.filter((a) => a.port).map((a) => {   // one without a page can only be restarted
       const link = pageLink(location, a.port, a.scheme);
       return { ...a, words: WORDS[a.id], href: link.href, beside: !link.same };
     }), ...PAGES];
