@@ -176,3 +176,22 @@ class Scan(unittest.TestCase):
     def test_unnamed_container_skipped(self):
         cfg = scanned()
         self.assertFalse(discovery.apply(cfg, [{"Names": [], "State": "running"}]))
+
+
+class NotWorking(unittest.TestCase):
+    def seen(self, status, name="/thing", **k):
+        return discovery.not_working([{"Names": [name], "Status": status}], **k)
+
+    def test_what_stays_down_or_fails_its_own_check(self):
+        for status in ("Exited (0) 2 minutes ago", "Exited (137) 45 minutes ago", "Exited (1) About an hour ago", "Exited (0) 3 days ago", "Dead 2 weeks ago"):
+            self.assertEqual(self.seen(status), [("thing", "stopped")], status)
+        self.assertEqual(self.seen("Up 3 hours (unhealthy)"), [("thing", "unhealthy")])
+
+    def test_running_starting_or_just_stopped_is_fine(self):
+        for status in ("Exited (0) 9 seconds ago", "Exited (0) About a minute ago", "Created", "Up 3 hours", "Up 3 hours (healthy)", "Up 9 seconds (health: starting)", "", None):
+            self.assertEqual(self.seen(status), [], status)
+
+    def test_skips_ignored_nameless_and_half_replaced_ones(self):
+        self.assertEqual(self.seen("Exited (0) 5 minutes ago", ignored={"thing"}), [])
+        self.assertEqual(self.seen("Exited (0) 5 minutes ago", "/0123456789ab_thing"), [])
+        self.assertEqual(discovery.not_working([{"Names": [], "Status": "Exited (0) 5 minutes ago"}]), [])

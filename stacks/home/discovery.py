@@ -44,6 +44,24 @@ def _names(containers):
     return {c["Names"][0].lstrip("/"): c.get("State") == "running" for c in containers if c.get("Names")}
 
 
+# Just stopped: it may be an update in progress. "Created" was never started: nobody misses it
+_STOPPED = re.compile(r"^(?:Exited|Dead).* (?:[2-9]|\d\d) minutes ago$|^(?:Exited|Dead).*(?:hour|day|week|month|year)s? ago$")
+
+
+def not_working(containers, ignored=()):
+    """[(container name, "stopped" or "unhealthy")] for the ones that should be running."""
+    out = []
+    for c in containers:
+        name, status = (c.get("Names") or [""])[0].lstrip("/"), c.get("Status") or ""
+        if not name or name in ignored or _passing(name):
+            continue
+        if _STOPPED.match(status):
+            out.append((name, "stopped"))
+        elif "(unhealthy)" in status:
+            out.append((name, "unhealthy"))
+    return out
+
+
 def _passing(name):
     return bool(_RECREATING.match(name or ""))
 

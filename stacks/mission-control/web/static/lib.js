@@ -96,10 +96,11 @@ export function summaryText(s, format, when, what = "") {
   return `${what ? `${esc(what)}: average` : "Average"} <b>${format(s.avg)}</b> · highest <b>${format(s.peak)}</b> at ${when}`;
 }
 
-// On HTTPS pages our own apps are linked on their HTTPS port (Home 3443, Mission Control 8843, Netwatch 8793).
+// On HTTPS pages every app is linked on its HTTPS port: Caddy serves them there behind Home's login.
 // same: Home and Mission Control are one place with two pages, so moving between them doesn't pile up tabs.
 // (Home's lib.js has the same function: the two pages are served separately.)
-const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793 };
+const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793, 8888: 8883, 8080: 8083, 7892: 7893, 8765: 8763, 3002: 3043,
+  5001: 5003, 61208: 61203, 5888: 5883, 9443: 9943 };
 export function pageLink(loc, port, scheme = "http") {
   const secure = loc.protocol === "https:" && HTTPS_PORTS[port];
   return { href: secure ? `https://${loc.hostname}:${secure}` : `${scheme}://${loc.hostname}:${port}`, same: port === 3001 || port === 8800 };

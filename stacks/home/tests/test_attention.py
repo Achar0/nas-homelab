@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import attention  # noqa: E402
 
 NOW = 1_800_000_000
-EMPTY = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "stuck": None, "backups": None}
+EMPTY = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "broken": None, "stuck": None, "backups": None}
 
 
 def run(inputs, state=None, now=NOW, rules=attention.DEFAULT_RULES):
@@ -203,6 +203,13 @@ class Other(unittest.TestCase):
         self.assertEqual(pushes, [])
         for fine in (self.download(idle_since=NOW - 11 * 3600), self.download(stalled=False), self.download(idle_since=None)):
             self.assertEqual(run({"stuck": [fine]})[0], [])
+
+    def test_a_stopped_app_can_be_restarted_from_its_card(self):
+        apps = [{"container": "dockge-5001", "name": "Dockge", "why": "stopped"}, {"container": "caddy", "name": "caddy", "why": "unhealthy"}]
+        items, urgent, _, _ = run({"broken": apps})
+        self.assertEqual({i["title"] for i in items}, {"Dockge has stopped", "caddy isn't working properly"})
+        self.assertIsNone(urgent)
+        self.assertEqual(attention.restartable(by_id(items, "stopped:"), [{"id": "dockge", "name": "Dockge", "container": "dockge-5001"}]), "dockge")
 
     def test_late_backups(self):
         marks = {"iphone": NOW - 9 * 86400, "pc": NOW - 6 * 86400, "documents": NOW - 4 * 86400, "disks": NOW - 101 * 86400}

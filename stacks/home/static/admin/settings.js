@@ -28,6 +28,7 @@ let ordering = false;         // "Change order" is on: rows show arrows instead 
 let editing = null;           // id of the added app whose name and address are open
 let passkeyList = [];
 let passkeyState = "loading"; // loading | ok | insecure (not the HTTPS name) | error
+let updates = [];             // newer versions, looked for once a day by the NAS
 let armed = null;             // the destructive button waiting for its second click
 
 function sectionFromHash() {
@@ -49,6 +50,7 @@ async function load() {
   if (r.status === 401) { location.reload(); return false; }
   if (!r.ok) return false;
   S = await r.json();
+  if (section === "apps") updates = (await fetch("/api/updates").then((u) => (u.ok ? u.json() : null)).catch(() => null))?.items ?? updates;
   return true;
 }
 
@@ -198,6 +200,15 @@ function appRow(s) {
   </div>`;
 }
 
+// An update is one press in Dockge, on the page of that app
+function updateRow(u) {
+  const dockge = S.services.find((s) => s.id === "dockge");
+  const what = u.current ? `Version ${esc(u.latest)} is out, you have ${esc(u.current)}` : "A newer version is out";
+  const how = u.current ? `Change the number after “image:” in Dockge, then press Deploy.` : `Press Update in Dockge.`;
+  return `<div class="row"><div class="grow">${esc(u.name)}<small>${what}. ${how}</small></div>
+    ${dockge?.port && u.stack ? `<a href="${at(dockge.port, dockge.scheme)}/compose/${encodeURIComponent(u.stack)}" target="_blank" rel="noopener">Open ↗</a>` : ""}</div>`;
+}
+
 const inDock = () => S.services.filter((s) => s.state === "known" && s.on_dock);
 
 function drawApps() {
@@ -211,8 +222,9 @@ function drawApps() {
   const by = (state) => S.services.filter((s) => s.state === state);
   const fresh = by("new"), known = by("known"), ignored = by("ignored");
   return `${title}
+    ${updates.length ? `<h3>Updates</h3><div class="group">${updates.map(updateRow).join("")}</div>` : ""}
     ${fresh.length ? `<h3>New on the NAS</h3><div class="group">${fresh.map((s) => newRow(s)).join("")}</div>` : ""}
-    <h3 class="spread"><span>${fresh.length ? "Your apps" : ""}</span><span>In the dock</span></h3>
+    <h3 class="spread"><span>${fresh.length || updates.length ? "Your apps" : ""}</span><span>In the dock</span></h3>
     <div class="group">${known.map(appRow).join("")}</div>
     ${ignored.length ? `<details class="ignored"${ignoredOpen ? " open" : ""}><summary>Ignored (${ignored.length})</summary><div class="group">${ignored.map((s) => newRow(s, true)).join("")}</div></details>` : ""}`;
 }
@@ -253,7 +265,7 @@ function drawPasskeys() {
 
 function drawAccount() {
   const field = (id, label, auto) => `<label class="field" for="${id}">${label}<input id="${id}" type="password" required autocomplete="${auto}"></label>`;
-  return `${head("Account", "One login for Home, Mission Control and Netwatch.")}
+  return `${head("Account", "One login for Home and for every app you open from it.")}
     ${drawPasskeys()}
     <h3>Change password</h3>
     <form class="group" id="change-pw">

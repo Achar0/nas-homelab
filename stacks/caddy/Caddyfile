@@ -2,7 +2,26 @@
 {
 	# Plain-HTTP redirects are done by the apps themselves (they know the exceptions)
 	auto_https disable_redirects
+	# Caddy's own controls: a socket inside the container instead of an open port on the NAS
+	admin unix//run/caddy-admin.sock
 }
+
+# One login for every app: before each request Caddy asks Home whether this is the owner.
+# If not, the browser goes to Home's login and comes back. If Home is down these addresses stop,
+# the apps' own ports on the home network keep working.
+(owner_only) {
+	forward_auth 127.0.0.1:3001 {
+		uri /api/internal/check
+	}
+	import hide_login
+}
+
+# Browsers send Home's login cookie to every port of this name. Apps that aren't ours must not see it.
+(hide_login) {
+	request_header Cookie "nas_admin=[^;]*;? *" ""
+}
+
+# --- our own pages: they check the login themselves ---
 
 # Home
 {$NAS_TS_NAME:invalid.ts.net}:3443 {
@@ -19,18 +38,71 @@
 	reverse_proxy 127.0.0.1:8790
 }
 
+# --- apps with their own users ---
+
 # Paperless (documents)
 {$NAS_TS_NAME:invalid.ts.net}:8013 {
+	import hide_login
 	reverse_proxy 127.0.0.1:8010
 }
 
 # UGOS web UI: a valid certificate instead of UGREEN's self-signed one.
 # The direct ports 9999/9443 stay as the fallback if Caddy is down.
 {$NAS_TS_NAME:invalid.ts.net}:9943 {
+	import hide_login
 	reverse_proxy https://127.0.0.1:9443 {
 		transport http {
 			# Loopback only: UGOS's own certificate can't be verified
 			tls_insecure_skip_verify
 		}
 	}
+}
+
+# --- everything else: Home's login first ---
+
+# qBittorrent trusts requests from the NAS itself, so there is no second login. It only accepts its own
+# address as Host and Origin; Home has already refused requests that come from another site's page.
+{$NAS_TS_NAME:invalid.ts.net}:8883 {
+	import owner_only
+	reverse_proxy 127.0.0.1:8888 {
+		header_up Host 127.0.0.1:8888
+		header_up -Origin
+		header_up -Referer
+	}
+}
+
+# AdGuard: Caddy logs in for you
+{$NAS_TS_NAME:invalid.ts.net}:8083 {
+	import owner_only
+	reverse_proxy 127.0.0.1:8080 {
+		header_up Authorization "Basic {$ADGUARD_BASIC:none}"
+	}
+}
+
+# Glances: reachable only through here, so it has no password of its own
+{$NAS_TS_NAME:invalid.ts.net}:61203 {
+	import owner_only
+	reverse_proxy 127.0.0.1:61208
+}
+
+# These keep their own login too (they remember it): Dockge can do anything on the NAS, Kuma knows the phone topic
+{$NAS_TS_NAME:invalid.ts.net}:5003 {
+	import owner_only
+	reverse_proxy 127.0.0.1:5001
+}
+{$NAS_TS_NAME:invalid.ts.net}:3043 {
+	import owner_only
+	reverse_proxy 127.0.0.1:3002
+}
+{$NAS_TS_NAME:invalid.ts.net}:7893 {
+	import owner_only
+	reverse_proxy 127.0.0.1:7892
+}
+{$NAS_TS_NAME:invalid.ts.net}:8763 {
+	import owner_only
+	reverse_proxy 127.0.0.1:8765
+}
+{$NAS_TS_NAME:invalid.ts.net}:5883 {
+	import owner_only
+	reverse_proxy 127.0.0.1:5888
 }

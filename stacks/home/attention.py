@@ -96,6 +96,14 @@ def _restarts(r, now, rules):
             for name, n in r.items() if n >= 3]
 
 
+def _broken(apps, now, rules):
+    """apps: [{"container", "name", "why"}]. Never urgent: what stays stopped was usually stopped on purpose."""
+    said = {"stopped": ("has stopped", "It doesn't start again by itself. Press Restart if you didn't stop it yourself."),
+            "unhealthy": ("isn't working properly", "It runs, but its own check fails. A restart usually fixes it.")}
+    return [_cond(f"{a['why']}:{a['container']}", "docker", "normal", f"{a['name']} {said[a['why']][0]}", said[a["why"]][1],
+                  "ugos" if any(x in a["container"] for x in UGOS_APPS) else "dockge", container=a["container"]) for a in apps]
+
+
 def _stuck(downloads, now, rules):
     out = []
     for d in downloads:
@@ -117,8 +125,8 @@ def _backups(marks, now, rules):
     return out
 
 
-RULES = {"netwatch": _netwatch, "kuma": _kuma, "prom": _prom, "restarts": _restarts, "stuck": _stuck, "backups": _backups}
-SRC_OF_INPUT = {"netwatch": "netwatch", "kuma": "kuma", "prom": "prom", "restarts": "docker", "stuck": "qbt", "backups": "backups"}
+RULES = {"netwatch": _netwatch, "kuma": _kuma, "prom": _prom, "restarts": _restarts, "broken": _broken, "stuck": _stuck, "backups": _backups}
+SRC_OF_INPUT = {"netwatch": "netwatch", "kuma": "kuma", "prom": "prom", "restarts": "docker", "broken": "docker", "stuck": "qbt", "backups": "backups"}
 
 
 def restartable(item, services):

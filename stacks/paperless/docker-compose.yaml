@@ -68,6 +68,7 @@ services:
     entrypoint: ["/bin/bash", "/export-nightly.sh"]
     volumes:
       - ./export-nightly.sh:/export-nightly.sh:ro
+      - ../backup-marks:/backup-marks           # tells Home when the last copy worked
       - ./data:/usr/src/paperless/data
       - ./media:/usr/src/paperless/media
       - ./export:/usr/src/paperless/export

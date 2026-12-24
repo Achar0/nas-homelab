@@ -61,12 +61,13 @@ services:
     network_mode: host
     env_file: .env                 # service logins (not in git, see .env.example)
     environment:
-      DOCKER_URL: http://127.0.0.1:2375     # read-only docker proxy (homepage stack)
+      DOCKER_URL: /run/docker-proxy/docker.sock   # the narrow docker proxy (homepage stack)
       QBT_URL: http://127.0.0.1:8888
       ADGUARD_URL: http://127.0.0.1:8080
       SPEEDTEST_URL: http://127.0.0.1:8765
       TAILSCALE_SOCKET: /ts/tailscaled.sock
     volumes:
+      - ../homepage/run:/run/docker-proxy:ro
       - /volume1/docker/tailscale/run:/ts:ro   # the folder, not the socket file: survives tailscaled restarts
 
   # The page (own code): static files + read-only proxy to Prometheus and Netwatch

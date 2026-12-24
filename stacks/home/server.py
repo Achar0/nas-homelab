@@ -402,13 +402,16 @@ DESK_NOTE = "Schermo della scrivania"
 
 # ---------- workers ----------
 def gather_inputs(now):
-    inputs, down = {"containers": None, "stuck": None, "backups": backups.read(BACKUP_MARKS)}, []
+    inputs, down = {"containers": None, "broken": None, "stuck": None, "backups": backups.read(BACKUP_MARKS)}, []
     if now - LATEST["arrivals"].get("updated", 0) < ARRIVALS_STALE:
         inputs["stuck"] = LATEST["arrivals"]["downloading"]
     try:
         inputs["containers"] = read_containers()
     except Exception as e:  # noqa: BLE001 - same as the sources below
         log("containers unavailable:", e)
+    if inputs["containers"] is not None:
+        ignored = {s["container"] for s in STORE.get()["services"] if s["state"] == "ignored"}
+        inputs["broken"] = [{"container": c, "name": app_name(c), "why": why} for c, why in discovery.not_working(inputs["containers"], ignored)]
     for key, read in (("netwatch", lambda: json.loads(get(NETWATCH + "/api/state"))), ("kuma", read_kuma),
                       ("prom", read_prom), ("restarts", lambda: read_restarts(now, inputs["containers"]))):
         try:
