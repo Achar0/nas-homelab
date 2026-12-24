@@ -101,9 +101,15 @@ def log(*a):
 def load_state():
     try:
         with open(STATE_PATH) as f:
-            STATE.update(json.load(f))
-    except (OSError, ValueError):
-        pass
+            saved = json.load(f)
+        if not isinstance(saved, dict):
+            raise ValueError("not an object")
+        STATE.update(saved)
+    except OSError:
+        pass   # first start
+    except ValueError as e:
+        log("state.json is unreadable, starting empty (kept as state.json.bad):", e)
+        os.replace(STATE_PATH, STATE_PATH + ".bad")
 
 
 def save_state():
@@ -111,6 +117,8 @@ def save_state():
     tmp = STATE_PATH + ".part"
     with open(tmp, "w") as f:
         json.dump(STATE, f)
+        f.flush()
+        os.fsync(f.fileno())   # or a power cut could leave an empty file behind the new name
     os.replace(tmp, STATE_PATH)
 
 

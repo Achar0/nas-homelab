@@ -8,6 +8,7 @@ An incident is one continuous stretch of a condition. When it clears it stays li
 resolved for 24 h; if it comes back later it is a new incident (alerts and pushes again).
 """
 KEEP_RESOLVED = 24 * 3600
+KEEP_UNCHECKED = 7 * 24 * 3600  # its source stopped answering for good: nothing can resolve it any more
 NETWATCH_ACTIVE = 300          # a Netwatch entry seen in the last 5 min counts as ongoing
 # What the owner can change in Settings (see settings.py for the allowed ranges)
 DEFAULT_RULES = {"free_pct": 15, "service_down_min": 2, "intrusion_min": 3, "hot_c": 50, "slow_pct": 50}
@@ -137,7 +138,18 @@ def evaluate(inputs, state, now, rules=DEFAULT_RULES):
     for cid in [k for k, t in last_push.items() if now - t > PUSH_COOLDOWN]:
         del last_push[cid]
 
+    # Kuma "pending" (2) means still retrying: neither down nor proof that it works again
+    pending = {f"kuma-down:{name}" for name, status in (inputs.get("kuma") or {}).items() if status == 2}
     for cid, inc in list(incidents.items()):
+        if inc.get("src") in known_srcs:
+            inc["src_seen"] = now
+        elif inc.get("resolved_at") is None and cid != "raid" and not cid.startswith("smart:"):
+            # a failing drive stays listed until something says it is fine
+            if now - inc.setdefault("src_seen", now) > KEEP_UNCHECKED:
+                del incidents[cid]
+                continue
+        if cid in pending:
+            continue
         if cid not in active and inc.get("resolved_at") is None and inc.get("src") in known_srcs:
             inc["resolved_at"] = now
             if inc.get("level") == "urgent" and not inc.get("pushed"):

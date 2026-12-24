@@ -525,6 +525,15 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 
 ## 12. Changelog
 
+**2026-12-24**
+
+- **Home, small fixes** (part of #11):
+  - A paused download says "Paused" instead of showing a time left that never moves.
+  - An alert whose app stopped answering disappears after 7 days instead of staying forever. Disk and RAID alerts are kept.
+  - Uptime Kuma's "pending" state no longer raises or closes an alert: only up and down count.
+  - One badly formed entry no longer hides a whole news feed.
+  - The state file is written safely to disk, and an unreadable one is kept as `state.json.bad` instead of being overwritten.
+
 **2026-12-23**
 
 - **Simpler pages** (Home, Settings, TV channels, Mission Control):
