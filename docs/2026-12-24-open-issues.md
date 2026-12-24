@@ -1,25 +1,14 @@
 # Open issues, worked through (2026-12-24)
 
-Everything that could be done without the owner's accounts and passwords is done and running on the NAS. What is left takes about ten minutes.
-
-## Left for you
-
-| | What | Time | Issue |
-|---|---|---|---|
-| 1 | [Connect the Telegram bot](#8-telegram-bot) | 3 min | #8 |
-| 2 | [Set the NAS as DNS in Tailscale](#9-ad-blocking-away-from-home) | 2 min | #9 |
-| 3 | [Switch on the monthly disk check](#7-disk-check-and-permissions) | 1 min | #7 |
-| 4 | [Take away write access nobody needs](#7-disk-check-and-permissions) | 5 min | #7 |
-
-In any order; nothing breaks if they wait.
+Everything is running on the NAS, and the owner's steps are done except one: [the share permissions](#7-disk-check-and-permissions) (#7), about five minutes in UGOS.
 
 ## Where each issue stands
 
 | Issue | State |
 |---|---|
-| #7 Snapshots, scrub, permissions | Check written and tested, waits for steps 3 and 4. Snapshots were already daily |
-| #8 Telegram bot | Running in Home, waits for step 1 |
-| #9 Ad blocking away from home | Running and tested over Tailscale, waits for step 2 |
+| #7 Snapshots, scrub, permissions | Monthly check **on**, first run on 3 January 2027 at 00:30. Snapshots were already daily. Permissions still to do |
+| #8 Telegram bot | **Done**, connected and paired |
+| #9 Ad blocking away from home | **Done**, the tailnet uses the NAS as DNS |
 | #10 Missing episode alert | **Done** |
 | #11, #12, #32 Small fixes, weather icons | **Done** earlier today ([#35](https://github.com/Achar0/nas-homelab/pull/35)) |
 | #13 Checks after app updates | **Done** |
@@ -44,7 +33,7 @@ In any order; nothing breaks if they wait.
 - Urgent alerts stay on ntfy. Sending them to both would only make the phone buzz twice.
 - Telegram can read what a bot writes. Documents and the NAS's addresses are never mentioned; names of downloads are.
 
-**Not tested:** a conversation with the real Telegram, because that needs your bot. Everything else was tested with a pretend one, and the NAS reaches Telegram.
+**Tested** with the real Telegram up to the pairing and the list of commands, which only the owner's chat sees. The answers and the restart were tested with a pretend one.
 
 **Undo:** Settings → Alerts → Telegram → Disconnect.
 
@@ -98,7 +87,7 @@ This matters because a virus on a PC can encrypt whatever that PC's account can 
 
 Home compares each subscription's feed with what AutoBangumi downloaded. An episode that has been out for 6 hours without arriving gets a card with a **Restart** button. Home also notices when AutoBangumi stops looking, or when the site with the episodes doesn't answer.
 
-**Found on the way:** AutoBangumi was downloading every episode twice, in simplified and traditional subtitles, and the two files fought over the same name. It now takes the simplified ones only. Six extra files (about 2.5 GB) are still on the disk: deleting downloads is your call.
+**Found on the way:** AutoBangumi was downloading every episode twice, in simplified and traditional subtitles, and the two files fought over the same name. It now takes the simplified ones only. The six extra files (2.5 GB) were deleted through qBittorrent, after checking that each episode had its other copy.
 
 **Undo the filter:** in AutoBangumi, open the show and remove `繁日` from its filter.
 
