@@ -515,8 +515,10 @@ def updates_view():
     except (TypeError, KeyError, IndexError, AttributeError):
         now_running = None   # Docker can't be read right now: show the last check as it was
     items = [u for u in data["items"] if now_running is None or now_running.get(u["container"]) == u["image"]]
-    return {"checked": data["checked"], "items": [{"name": app_name(u["container"]), **{k: u[k] for k in ("stack", "current", "latest")}}
-                                                  for u in items]}
+    def called(u):   # Home's name for the app, or what the image is called (Prometheus, Caddy…)
+        name = app_name(u["container"])
+        return name if name != u["container"] else u.get("name") or name
+    return {"checked": data["checked"], "items": [{"name": called(u), **{k: u[k] for k in ("stack", "current", "latest")}} for u in items]}
 
 
 IPTV_SEED = [u for u in E("IPTV_LISTS", "").split(",") if u]   # only used once, to fill the managed lists

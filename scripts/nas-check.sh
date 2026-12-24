@@ -11,11 +11,12 @@ MD=md1          # data array (RAID 1 today; same name after the RAID 5 migration
 
 case "${1:-}" in
 start)
+    ssh "$NAS" 'touch /volume1/docker/backup-marks/disks'      # Home reminds about the next check from this
     # -B waits for the scrub, so the RAID check starts only after it (together they slow each other)
     # sudo -v asks the password in the foreground; the background sudo -n then reuses it
     ssh -t "$NAS" "sudo -v && sudo -n nohup sh -c 'btrfs scrub start -B $VOL; echo check > /sys/block/$MD/md/sync_action' \
         >/dev/null 2>&1 & sleep 2; sudo btrfs scrub status $VOL | grep -E 'Status|Total'"
-    echo "Started: scrub first (~1 h), then the RAID check (a few hours). Check with: $0 status"
+    echo "Started: scrub first (~3 h), then the RAID check (~7 h). Check with: $0 status"
     ;;
 status)
     ssh -t "$NAS" "sudo btrfs scrub status $VOL | grep -E 'started|Status|Duration|Error summary'

@@ -151,6 +151,11 @@ def conditions(inputs, now, rules=DEFAULT_RULES):
         known_srcs.add(SRC_OF_INPUT[key])
         for c in rule(data, now, rules):
             active[c["id"]] = c
+    # One problem, one card: Kuma's "X is down" can become urgent, so it wins over "X has stopped"
+    down = [cid.partition(":")[2].lower() for cid in active if cid.startswith("kuma-down:")]
+    for a in inputs.get("broken") or []:
+        if any(name in a["name"].lower() or a["name"].lower() in name for name in down):
+            active.pop(f"{a['why']}:{a['container']}", None)
     return active, known_srcs
 
 

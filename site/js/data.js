@@ -11,7 +11,7 @@
 //   onFail    what the user notices when this node fails
 
 window.HOMELAB = {
-  reviewed: "2026-12-23",
+  reviewed: "2026-12-24",
   repo: "https://github.com/Achar0/nas-homelab",
 
   // Sections, by grid columns/rows. Each is drawn as its own panel; part: "nas" sits under the NAS title.
@@ -85,14 +85,15 @@ window.HOMELAB = {
       onFail: "No remote access and no new certificates. At home everything keeps working.",
     },
     {
-      id: "caddy", label: "Caddy", sub: "HTTPS · Tailscale cert", icon: "lock", col: 2, row: 1,
-      needs: ["nas"], soft: ["tailscale"],
-      facts: { "Ports": ":3443 Home · :8843 Mission Control · :8793 Netwatch · :8013 Paperless · :9943 UGOS", "Certificate": "Tailscale CA via tailscaled socket", "Redirects": "disabled; apps redirect themselves" },
+      id: "caddy", label: "Caddy", sub: "HTTPS · one login", icon: "lock", col: 2, row: 1,
+      needs: ["nas"], soft: ["tailscale", "home"],
+      facts: { "Ports": ":3443 Home · :8843 Mission Control · :8793 Netwatch · :8013 Paperless · :9943 UGOS", "Behind Home's login": ":8883 qBittorrent · :8083 AdGuard · :7893 AutoBangumi · :8763 Speedtest · :3043 Kuma · :5003 Dockge · :61203 Glances", "Certificate": "Tailscale CA via tailscaled socket", "Redirects": "disabled; apps redirect themselves" },
       notes: [
         "Proxies to the apps on 127.0.0.1 and always adds X-Forwarded-*, so proxied requests never count as internal loopback.",
+        "Before each request to an app without our own login it asks Home whether this is the owner, so one login opens them all.",
         "UGOS (:9943) goes to its own 127.0.0.1:9443 with tls_insecure_skip_verify; the browser only sees the Tailscale certificate.",
       ],
-      onFail: "Admin pages unreachable over HTTPS (plain HTTP no longer serves them). Uptime Kuma alerts. Emergency fallback: blank NAS_TS_NAME.",
+      onFail: "Admin pages, Dockge and Glances unreachable; the other apps still answer on their plain port at home. Uptime Kuma alerts. Emergency fallback: blank NAS_TS_NAME.",
     },
     {
       id: "adguard", label: "AdGuard Home", sub: ":53 · :8080", icon: "shield", col: 2, row: 2,
@@ -108,10 +109,13 @@ window.HOMELAB = {
     // Own apps
     {
       id: "home", label: "Home", sub: ":3001 · guest / admin / TV", icon: "home", col: 3, row: 0,
-      needs: ["nas", "volume"], soft: ["proxy", "glances", "netwatch", "speedtest", "qbit", "adguard"],
+      needs: ["nas", "volume"], soft: ["proxy", "prometheus", "netwatch", "kuma", "qbit", "adguard"],
       facts: { "Guest": "status, news, downloads", "Admin": "/admin/ · passkeys or password", "TV": "/tv · /iptv.m3u" },
-      notes: ["Owner's page: attention cards with urgent takeover + ntfy push, news, arrivals, IPTV lists, dock."],
-      onFail: "Guests and the TV idle page go blank. Uptime Kuma's Home monitor fires.",
+      notes: [
+        "Owner's page: attention cards with urgent takeover + ntfy push, news, arrivals, IPTV lists, dock.",
+        "Restarts an app from its alert, shows when each backup last worked, and checks once a day for newer versions.",
+      ],
+      onFail: "Guests and the TV idle page go blank, and the apps' HTTPS addresses stop (they ask Home who you are). Uptime Kuma's Home monitor fires.",
     },
     {
       id: "netwatch", label: "Netwatch", sub: ":8790 → :8793", icon: "radar", col: 3, row: 1,
@@ -130,7 +134,7 @@ window.HOMELAB = {
     {
       id: "kuma", label: "Uptime Kuma", sub: ":3002 · v2", icon: "pulse", col: 3, row: 3,
       needs: ["nas"], soft: ["internet"],
-      facts: { "Alerts": "private ntfy.sh topic", "Theater monitor": "Ignore TLS errors (self-signed :9443)" },
+      facts: { "Alerts": "private ntfy.sh topic", "AdGuard monitor": "a real DNS question", "Theater monitor": "Ignore TLS errors (self-signed :9443)" },
       notes: ["Pre-upgrade 1.23.17 data kept in data.bak-1.23.17."],
       onFail: "Outages go unnoticed until you look.",
     },
@@ -139,8 +143,8 @@ window.HOMELAB = {
     {
       id: "qbit", label: "qBittorrent", sub: ":8888 · peers :6888", icon: "download", col: 4, row: 0,
       needs: ["nas", "volume"], soft: ["internet"],
-      facts: { "Source": "UGREEN app (@appstore), root-owned", "Seeding": "forever, all limits off", "Extra mount": "/media (re-check after app updates)" },
-      notes: ["Locks an IP out after 5 failed logins; restarting the app clears it.", "Move finished torrents with Set location so seeding continues."],
+      facts: { "Source": "UGREEN app (@appstore), root-owned", "Seeding": "forever, all limits off", "Extra mount": "/media (re-check after app updates)", "Network": "eth0 only, memory cap 1.5 GB" },
+      notes: ["With \"any interface\" it announces from every Docker address at once and fills the memory: keep eth0.", "Locks an IP out after 5 failed logins; restarting the app clears it.", "Move finished torrents with Set location so seeding continues."],
       onFail: "Downloads and seeding stop; AutoBangumi can't hand off new episodes.",
     },
     {
@@ -175,11 +179,11 @@ window.HOMELAB = {
       onFail: "Gap in performance history; Mission Control goes empty.",
     },
     {
-      id: "proxy", label: "Socket proxy", sub: "Docker, read-only · :2375", icon: "box", col: 5, row: 1,
+      id: "proxy", label: "Socket proxy", sub: "Docker, read + restart", icon: "box", col: 5, row: 1,
       needs: ["nas"],
-      facts: { "Clients": "Home, Mission Control", "Access": "read-only, 127.0.0.1" },
+      facts: { "Clients": "Home, Mission Control", "Access": "lists, stats, restart; nothing else", "Reached by": "a private socket file, no network" },
       notes: ["Only Dockge gets the real socket (root-equivalent)."],
-      onFail: "Home and Mission Control lose container status.",
+      onFail: "Home and Mission Control lose container status; the Restart buttons stop working.",
     },
     {
       id: "speedtest", label: "Speedtest Tracker", sub: ":8765 · every 6 h", icon: "gauge", col: 5, row: 2,
@@ -189,16 +193,16 @@ window.HOMELAB = {
       onFail: "Speed history stops.",
     },
     {
-      id: "glances", label: "Glances", sub: ":61208", icon: "cpu", col: 5, row: 3,
-      needs: ["nas"],
-      facts: { "Login": "own password (user glances)", "Open": "/api/4/status, /docs only" },
+      id: "glances", label: "Glances", sub: ":61203", icon: "cpu", col: 5, row: 3,
+      needs: ["nas"], soft: ["caddy", "home"],
+      facts: { "Login": "Home's, through Caddy", "Listens on": "127.0.0.1 only" },
       notes: [],
-      onFail: "Live CPU/RAM numbers disappear from Home.",
+      onFail: "One less place to look at processes; Mission Control keeps the numbers.",
     },
     {
-      id: "dockge", label: "Dockge", sub: ":5001", icon: "layers", col: 5, row: 4,
-      needs: ["nas"],
-      facts: { "Manages": "/volume1/docker stacks", "Socket": "full access, strong login" },
+      id: "dockge", label: "Dockge", sub: ":5003", icon: "layers", col: 5, row: 4,
+      needs: ["nas"], soft: ["caddy", "home"],
+      facts: { "Manages": "/volume1/docker stacks", "Socket": "full access", "Login": "Home's, then its own", "Listens on": "127.0.0.1 only" },
       notes: ["Doesn't manage the @appstore apps."],
       onFail: "No web UI for stacks; use SSH + docker compose.",
     },
@@ -267,11 +271,18 @@ window.HOMELAB = {
     { a: "caddy", b: "mission", type: "https" },
     { a: "caddy", b: "theater", type: "https", quiet: true },
     { a: "caddy", b: "paperless", type: "https", quiet: true },
+    { a: "caddy", b: "qbit", type: "https", quiet: true },
+    { a: "caddy", b: "adguard", type: "https", quiet: true },
+    { a: "caddy", b: "autobangumi", type: "https", quiet: true },
+    { a: "caddy", b: "speedtest", type: "https", quiet: true },
+    { a: "caddy", b: "kuma", type: "https", quiet: true },
+    { a: "caddy", b: "dockge", type: "https", quiet: true },
+    { a: "caddy", b: "glances", type: "https", quiet: true },
     { a: "tv", b: "home", type: "app", label: "HTTP /tv", quiet: true },
 
-    { a: "home", b: "glances", type: "app", quiet: true },
+    { a: "home", b: "prometheus", type: "metrics", quiet: true },
+    { a: "home", b: "kuma", type: "app", quiet: true },
     { a: "home", b: "netwatch", type: "app" },
-    { a: "home", b: "speedtest", type: "app", quiet: true },
     { a: "home", b: "qbit", type: "app" },
     { a: "home", b: "proxy", type: "docker", quiet: true },
     { a: "mission", b: "prometheus", type: "metrics" },
@@ -290,6 +301,7 @@ window.HOMELAB = {
     { a: "paperless", b: "volume", type: "storage", quiet: true },
     { a: "tv", b: "theater", type: "app", quiet: true },
     { a: "kuma", b: "home", type: "app" },
+    { a: "kuma", b: "adguard", type: "dns", quiet: true },
     { a: "kuma", b: "internet", type: "push", quiet: true, label: "ntfy" },
     { a: "netwatch", b: "internet", type: "push", quiet: true },
 
@@ -317,13 +329,13 @@ window.HOMELAB = {
   flows: [
     {
       id: "guest", title: "Opening the Home page at home",
-      path: ["clients", "adguard", "clients", "caddy", "home", "glances"],
+      path: ["clients", "adguard", "clients", "caddy", "home", "prometheus"],
       steps: [
         "A phone on the home Wi-Fi asks for <nas-name>.<tailnet>.ts.net.",
         "AdGuard's rewrite answers 192.168.1.14, so the request stays on the LAN.",
         "The phone opens https://…:3443.",
         "Caddy terminates TLS with the Tailscale certificate and proxies to Home on 127.0.0.1:3001.",
-        "Home fills in live numbers from Glances, Netwatch and Speedtest.",
+        "Home fills in live numbers from Prometheus, Netwatch and qBittorrent.",
       ],
     },
     {

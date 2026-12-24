@@ -211,6 +211,10 @@ class Other(unittest.TestCase):
         self.assertIsNone(urgent)
         self.assertEqual(attention.restartable(by_id(items, "stopped:"), [{"id": "dockge", "name": "Dockge", "container": "dockge-5001"}]), "dockge")
 
+    def test_one_card_when_kuma_noticed_it_too(self):
+        items, _, _, _ = run({"kuma": {"AdGuard": 0}, "broken": [{"container": "adguardhome-8080", "name": "AdGuard Home", "why": "stopped"}]})
+        self.assertEqual([i["title"] for i in items], ["AdGuard is down"])
+
     def test_late_backups(self):
         marks = {"iphone": NOW - 9 * 86400, "pc": NOW - 6 * 86400, "documents": NOW - 4 * 86400, "disks": NOW - 101 * 86400}
         items, urgent, pushes, _ = run({"backups": marks})

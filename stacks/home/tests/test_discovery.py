@@ -173,6 +173,13 @@ class Scan(unittest.TestCase):
         self.assertIn("home-3001", cfg["known_containers"])
         self.assertTrue(row(cfg, "home-3001")["running"])
 
+    def test_a_container_without_network_gets_no_row(self):
+        cfg = scanned()
+        before = len(cfg["services"])
+        self.assertTrue(discovery.apply(cfg, [{"Names": ["/proxy"], "State": "running", "HostConfig": {"NetworkMode": "none"}}]))
+        self.assertIn("proxy", cfg["known_containers"])
+        self.assertEqual(len(cfg["services"]), before)
+
     def test_unnamed_container_skipped(self):
         cfg = scanned()
         self.assertFalse(discovery.apply(cfg, [{"Names": [], "State": "running"}]))

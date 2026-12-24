@@ -82,5 +82,12 @@ class Check(unittest.TestCase):
             updates._open("http://example.com/")
 
 
+class ImageName(unittest.TestCase):
+    def test_readable(self):
+        for ref, name in (("prom/node-exporter:v1.9.1", "Node Exporter"), ("caddy:2.11.7", "Caddy"), ("tailscale/tailscale:latest", "Tailscale"),
+                          ("ghcr.io/tecnativa/docker-socket-proxy:latest", "Docker Socket Proxy"), ("sha256:1234", "")):
+            self.assertEqual(updates.image_name(ref), name)
+
+
 if __name__ == "__main__":
     unittest.main()

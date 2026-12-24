@@ -38,6 +38,12 @@ def parse_image(ref):
     return registry, repo, tag or "latest"
 
 
+def image_name(ref):
+    """"prom/node-exporter:v1.9.1" -> "Node Exporter": what to call a container that isn't one of Home's apps."""
+    parsed = parse_image(ref)
+    return re.sub(r"[-_]+", " ", parsed[1].rsplit("/", 1)[-1]).title() if parsed else ""
+
+
 def version(tag):
     m = _VERSION.match(tag or "")
     return tuple(int(x) for x in m.groups()) if m else None
@@ -112,6 +118,6 @@ def check(rows, fetch=_open, log=lambda *a: None):
                 seen[key] = None
             if seen[key] is not None:
                 parsed = parse_image(r["ref"])
-                out.append({"container": r["container"], "stack": r["stack"], "image": r["image"],
+                out.append({"container": r["container"], "name": image_name(r["ref"]), "stack": r["stack"], "image": r["image"],
                             "current": parsed[2].removeprefix("v") if version(parsed[2]) else "", "latest": seen[key]})
     return out

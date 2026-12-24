@@ -102,8 +102,9 @@ flowchart LR
     Devices -- "HTTP: TV page, playlist" --> Homepage
     Devices -- HTTPS --> Caddy
     subgraph NAS[NAS 192.168.1.14]
-      Caddy[Caddy :3443 / :8843 / :8793 / :9943]
-      Caddy --> Homepage & MC & NW
+      Caddy["Caddy (HTTPS, one login)"]
+      Caddy --> Homepage & MC & NW & qBt & AB & ST & Glances
+      Caddy -. "is this the owner?" .-> Homepage
       AdGuard[AdGuard Home :53 / :8080]
       Homepage[Home :3001]
       qBt[qBittorrent :8888 / peers :6888]
@@ -111,10 +112,10 @@ flowchart LR
       Glances[Glances :61208]
       NW[Netwatch :8790]
       ST[Speedtest Tracker :8765]
-      Proxy[docker-socket-proxy]
+      Proxy[Docker proxy: read, restart]
       MC[Mission Control :8800]
       Prom[(Prometheus)]
-      Homepage --> Glances & NW & ST & AdGuard & qBt
+      Homepage --> Prom & NW & AdGuard & qBt
       MC --> Prom
       MC --> NW
       Prom --> Proxy & AdGuard & qBt & ST
@@ -135,18 +136,18 @@ All stacks live in `/volume1/docker/<stack>/` on the NAS and in [`stacks/`](stac
 
 | Service | URL | Stack folder | Purpose |
 |---|---|---|---|
-| AdGuard Home | http://192.168.1.14:8080 | `adguard` | Network-wide ad and tracker blocking (DNS) |
-| Caddy | `https://<nas-name>.<tailnet>.ts.net` on :3443 (Home), :8843 (Mission Control), :8793 (Netwatch), :8013 (Paperless), :9943 (UGOS) | `caddy` | HTTPS in front of the admin pages and UGOS, with a certificate from Tailscale |
+| AdGuard Home | `https://<nas-name>.<tailnet>.ts.net:8083`, http://192.168.1.14:8080 | `adguard` | Network-wide ad and tracker blocking (DNS) |
+| Caddy | `https://<nas-name>.<tailnet>.ts.net`, one port per app (see the rows below and :9943 for UGOS) | `caddy` | HTTPS in front of every app, with a certificate from Tailscale. Home's login opens them all |
 | Home | `https://<nas-name>.<tailnet>.ts.net:3443` (guest and admin pages; :3001 redirects there, only the TV page, public news and `/iptv.m3u` stay on http://192.168.1.14:3001) | `home` | Public summary for family and guests, the TV idle page at `/tv` and the clean IPTV playlist at `/iptv.m3u`; the owner's page at `/admin/` (attention with urgent takeover + push, news, arrivals, IPTV lists, dock) needs the admin login (own code, passkeys or password) |
-| Homepage (retired) | — | `homepage` | Old gethomepage dashboard; only its docker proxy (`dockerproxy-2375`) still runs |
+| Homepage (retired) | — | `homepage` | Old gethomepage dashboard; only its docker proxy (`dockerproxy`) still runs |
 | Desk display | `https://<nas-name>.<tailnet>.ts.net:3443/api/desk` (bearer token) | `home` + app in [nas-homelab-desk](https://github.com/Achar0/nas-homelab-desk) | Android app on the spare phone next to the desk: today's plan, weather, NAS status, battery reminders via ntfy |
-| qBittorrent | http://192.168.1.14:8888 | UGREEN app (`@appstore`) | Downloads and seeding |
-| AutoBangumi | http://192.168.1.14:7892 | `autobangumi` | Anime RSS (Mikan) → qBittorrent, renames for the Theater |
+| qBittorrent | `https://<nas-name>.<tailnet>.ts.net:8883`, http://192.168.1.14:8888 | UGREEN app (`@appstore`) | Downloads and seeding |
+| AutoBangumi | `https://<nas-name>.<tailnet>.ts.net:7893`, http://192.168.1.14:7892 | `autobangumi` | Anime RSS (Mikan) → qBittorrent, renames for the Theater |
 | Paperless | `https://<nas-name>.<tailnet>.ts.net:8013` | `paperless` | Searchable archive of the family documents (Paperless-ngx), filled with copies |
-| Speedtest Tracker | http://192.168.1.14:8765 | `speedtest-tracker` | Internet speed test every 6 h, 1 year of history |
-| Uptime Kuma | http://192.168.1.14:3002 | `uptime-kuma` | Uptime monitors and phone alerts (ntfy) |
-| Dockge | http://192.168.1.14:5001 | `dockge` | Web UI for compose stacks in `/volume1/docker` |
-| Glances | http://192.168.1.14:61208 | `glances` | System metrics, behind its own password (user `glances`) |
+| Speedtest Tracker | `https://<nas-name>.<tailnet>.ts.net:8763`, http://192.168.1.14:8765 | `speedtest-tracker` | Internet speed test every 6 h, 1 year of history |
+| Uptime Kuma | `https://<nas-name>.<tailnet>.ts.net:3043`, http://192.168.1.14:3002 | `uptime-kuma` | Uptime monitors and phone alerts (ntfy) |
+| Dockge | `https://<nas-name>.<tailnet>.ts.net:5003` only | `dockge` | Web UI for compose stacks in `/volume1/docker` |
+| Glances | `https://<nas-name>.<tailnet>.ts.net:61203` only | `glances` | System metrics |
 | Netwatch | http://192.168.1.14:8790 (redirects to `https://<nas-name>.<tailnet>.ts.net:8793`) | `netwatch` | Connection map and attacker flags (own code) |
 | Mission Control | http://192.168.1.14:8800 (redirects to `https://<nas-name>.<tailnet>.ts.net:8843`) | `mission-control` | Performance history (1 year) + service stats, one screen, needs the admin login (own code + Prometheus) |
 | Minecraft | `192.168.1.14:25565` | `minecraft_server` | Fabric server, whitelisted; **normally stopped** |
@@ -211,7 +212,12 @@ Notes per service:
   - IP forwarding is already on, because Docker enables it.
   - The old Homepage also accepted its Tailscale address and MagicDNS name (`HOMEPAGE_ALLOWED_HOSTS`, in its `.env`).
 - **Caddy**
-  - Official `caddy` image, host network, stack [`stacks/caddy`](stacks/caddy/). It terminates HTTPS on 3443 (Home), 8843 (Mission Control), 8793 (Netwatch) and 9943 (UGOS) and proxies to the apps on `127.0.0.1`.
+  - Official `caddy` image, host network, stack [`stacks/caddy`](stacks/caddy/). It terminates HTTPS and proxies to the apps on `127.0.0.1`.
+  - **One login for every app.** Before each request to an app without our own login (qBittorrent, AdGuard, AutoBangumi, Speedtest, Uptime Kuma, Dockge, Glances, Firefox) Caddy asks Home (`/api/internal/check`, `forward_auth`) whether this is the owner. If not, the browser goes to Home's login and comes back to the app. Requests that another site's page tries to send are refused.
+    - qBittorrent, AdGuard and Glances then open directly: qBittorrent trusts the NAS itself, Caddy adds AdGuard's login (`ADGUARD_BASIC` in `caddy/.env`), Glances has none. Dockge, Uptime Kuma, AutoBangumi and Speedtest keep their own login as a second lock.
+    - Dockge and Glances listen on `127.0.0.1` only, so this is the only way in. The other apps keep their plain port on the home network as the fallback.
+    - Home's cookie is removed before the request reaches an app that isn't ours: browsers send it to every port of the same name.
+    - If Home is down these addresses stop. Reach Dockge with `ssh -L 5001:127.0.0.1:5001 <user>@192.168.1.14` and open http://localhost:5001.
   - UGOS (:9943) is proxied to its own HTTPS port `127.0.0.1:9443` with `tls_insecure_skip_verify`: UGREEN's certificate is self-signed, and the hop never leaves loopback. The browser sees only the valid Tailscale certificate. The direct ports 9999/9443 stay open (LAN and tailnet only, via the UGOS firewall) as the fallback if Caddy is down.
   - The certificate for `<nas-name>.<tailnet>.ts.net` comes from Tailscale's CA through `tailscaled`'s local socket (the folder `tailscale/run/` is mounted at `/var/run/tailscale`). Caddy renews it by itself; its state is in `data/` and `config/` (not in git).
   - The name is set in `.env` (`NAS_TS_NAME`, see `.env.example`) and also in the Home, Mission Control and Netwatch `.env`, which switches their plain-HTTP ports to redirect/refuse mode.
@@ -321,7 +327,11 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 - **API:**
   - `GET /api/attention`, `/api/news?topic=`, `/api/arrivals`, and `/api/prom/query` (read-only, instant queries only).
   - `POST /api/attention/<id>/dismiss|ack` (change only the state file) and `POST /api/news/<id>/open` (records a click in the archive).
-- **Inputs:** Prometheus, Netwatch, the docker proxy (`RestartCount`), qBittorrent and Uptime Kuma `/metrics`. Kuma needs `KUMA_API_KEY` in `home/.env`; without it, those rules are skipped and the API lists `kuma` in `sources_down`.
+- **Inputs:** Prometheus, Netwatch, the docker proxy (state and `RestartCount`), qBittorrent, the backup marks and Uptime Kuma `/metrics`. Kuma needs `KUMA_API_KEY` in `home/.env`; without it, those rules are skipped and the API lists `kuma` in `sources_down`.
+- **What raises an alert, besides Kuma, the drives, space, speed and Netwatch:** less than 10 % of memory free (names the app that uses the most; urgent after 2 minutes), a container that has stopped or fails its own check, a download that hasn't moved for 12 hours, a backup that is late. Cards about an app have a **Restart** button.
+- **Restart:** `POST /api/apps/<id>/restart` (login, JSON and same-origin only), from the card or by typing the app's name in "Open or search". Never Home itself.
+- **Backups:** Home only reads the time of the files in `/volume1/docker/backup-marks/`, which each job touches after a success: `pc` (the laptop's daily restic), `documents` (Paperless' export), `disks` (`nas-check.sh start`). The iPhone's is `iphone-backup/data/last_success`. A new job needs one line in [`backups.py`](stacks/home/backups.py) and a `touch` at its end.
+- **Updates:** once a day Home asks the image registries and GitHub if something newer exists ([`updates.py`](stacks/home/updates.py)). It downloads nothing; Settings → Apps lists them with a link to the stack in Dockge.
 - **Previews:** `?demo=urgent` shows the takeover and `?demo=many` shows four sample alert cards, without storing or pushing anything. Headless screenshots also need `?static`.
 - **Push limits:** one push per incident, the same problem at most once an hour, at most 10 urgent pushes an hour. An attack must still be live on polls ≥ 3 min apart to escalate (a single sighting never takes over).
 - **Tests:** `python3 -m unittest discover -s tests` in `stacks/home`, and `node --test lib.test.mjs` in `static/`.
@@ -398,12 +408,12 @@ A one-screen page for "what happened?": every chart opens on the last 24 h and g
 | `mc-prometheus-9090` | Time-series database, scrape every 15 s, retention 365 days, data in `data/prometheus` | 127.0.0.1:9090 |
 | `mc-node-exporter-9100` | CPU, memory, load, temperatures (hwmon), disk I/O, network, md RAID | 127.0.0.1:9100 |
 | `mc-smartctl-exporter-9633` | SMART for `sda`, `sdb`, `nvme0` (see Security) | 127.0.0.1:9633 |
-| `mc-collector-9101` | Own Python (stdlib only): per-container CPU/RAM via the read-only docker proxy, qBittorrent, AdGuard, Speedtest Tracker, Tailscale (local API socket). A failing source only sets `mc_up{source=…} 0` | 127.0.0.1:9101 |
+| `mc-collector-9101` | Own Python (stdlib only): per-container CPU/RAM via the docker proxy, qBittorrent, AdGuard, Speedtest Tracker, Tailscale (local API socket). A failing source only sets `mc_up{source=…} 0` | 127.0.0.1:9101 |
 | `mc-web-8800` | Own Python: serves the page and vendored JS (uPlot, globe.gl, topojson), proxies only Prometheus `query`/`query_range` and Netwatch `/api/state` | **0.0.0.0:8800** (redirects to HTTPS :8843 when `NAS_TS_NAME` is set) |
 
 - Collector logins are in `mission-control/.env` (keys in `.env.example`).
 - Tailscale's socket is shared through `tailscale/run/` (mounted at `/var/run/tailscale`).
-- The docker proxy (homepage stack) is also published on `127.0.0.1:2375` for the collector.
+- The docker proxy (homepage stack) is reached through a socket file, `homepage/run/docker.sock`, that only the owner's user can open. Its rules are in [`docker-proxy.cfg`](stacks/homepage/docker-proxy.cfg): list containers, read one, its stats and its image, restart one. Everything else is refused.
 - Page files (`web/static/`) are mounted read-only: edits need no rebuild. Python changes need `docker compose up -d --build <service>`.
 - Tests: `python3 -m unittest discover -s tests` in `collector/` and `web/`; `node --test lib.test.mjs geo.test.mjs` in `web/static/`.
 - Cost: ~120 MB RAM for all five containers at start; Prometheus disk grows to a few GB per year.
@@ -440,7 +450,15 @@ Copying files to the NAS:
 
 - `scp`/`sftp` cannot write under `/volume1`. Use `ssh <user>@192.168.1.14 'cat > /path/file' < localfile`, or for folders `tar -C dir -cf - . | ssh … 'tar -C /dest -xf -'`.
 - [`scripts/sync-from-nas.sh`](scripts/sync-from-nas.sh) pulls the current configs back into this repo. Run it before committing.
-- [`scripts/nas-check.sh`](scripts/nas-check.sh) `start` | `status`: monthly integrity check, run from the laptop (`NAS=user@host`, SSH on, sudo password). `start` runs a btrfs scrub (every block against its checksum) and then the RAID check (both disks compared, unread sectors exercised), detached from SSH. `status` shows progress; good is scrub `no errors found` and RAID `mismatches 0`. UGOS's own scheduler refuses the pool ("no eligible storage pools", probably because of the SSD cache), so this replaces it. First run 2026-11-13: 897 GiB in 58 min, no errors.
+- [`scripts/nas-check.sh`](scripts/nas-check.sh) `start` | `status`: monthly integrity check, run from the laptop (`NAS=user@host`, SSH on, sudo password). `start` runs a btrfs scrub (every block against its checksum) and then the RAID check (both disks compared, unread sectors exercised), detached from SSH. `status` shows progress; good is scrub `no errors found` and RAID `mismatches 0`. UGOS's own scheduler refuses the pool ("no eligible storage pools", probably because of the SSD cache), so this replaces it. First run 2026-11-13: 897 GiB in 58 min, no errors; now about 3 h for the scrub and 7 h for the RAID check, and everything on the disks is slower meanwhile.
+
+After an update of a UGREEN app (UGOS recreates its container):
+
+| App | What to check |
+|---|---|
+| qBittorrent | **Memory cap**, lost with the old container: `docker update --memory 1536m --memory-swap 2048m qbittorrent-app-1`. |
+| qBittorrent | *Settings → Advanced*: network interface `eth0`, disk IO type `POSIX-compliant`. They are in its own config and should survive. With "any interface" it announces every torrent from all 23 Docker addresses at once (51,000 announces) and takes several GB of memory. |
+| qBittorrent | The `/media` folder is still mounted (the library shows its files, no torrent says "missing files"). |
 
 Recreate the Speedtest token (read by Mission Control's collector):
 
@@ -499,12 +517,13 @@ Root-only tasks:
 |---|---|
 | Exposure | No automatic port forwards (UPnP silent). Remote access only through Tailscale, which needs your account; nothing is opened on the router. |
 | Logins | AdGuard, qBittorrent, Uptime Kuma, Dockge, AutoBangumi, Speedtest Tracker and Paperless each have their own admin account. Defaults (AutoBangumi `admin/adminadmin`, Speedtest `admin@example.com/password`) must be changed. |
-| Docker socket | Dockge has full access (root-equivalent). Home and Mission Control only get the read-only proxy (also on `127.0.0.1:2375`, NAS-local). |
+| Docker socket | Dockge has full access (root-equivalent). Home and Mission Control get a proxy that can only read lists and stats and restart a container ([`docker-proxy.cfg`](stacks/homepage/docker-proxy.cfg)); it has no network, only a socket file. Before 2026-12-24 it listened on `127.0.0.1:2375`, where every program on the NAS could read the containers' settings, passwords included. |
 | Home | The guest page and its APIs need no login (LAN + tailnet only). With HTTPS on, the plain-HTTP port 3001 serves only GET/HEAD for `/tv`, `/api/public/tv`, `/api/news` (public view) and `/iptv.m3u`; everything else redirects or is refused. Feed text is reduced to plain text and escaped before display. |
 | Raw disk access | `mc-smartctl-exporter-9633` gets exactly `/dev/sda`, `/dev/sdb`, `/dev/nvme0` with `SYS_RAWIO`/`SYS_ADMIN` to read SMART (approved 2026-11-06). Not privileged. |
 | Mission Control | Prometheus, exporters and collector listen on `127.0.0.1` only; the page (served on :8843 over HTTPS; plain :8800 redirects) exposes read-only queries, never Prometheus' admin API. Every path needs the admin login. |
 | Admin login | Home's `/admin/` and APIs, Mission Control and Netwatch refuse without the session cookie (HttpOnly, SameSite=Strict). Admin pages are served over HTTPS (Caddy, certificate from Tailscale) and the session cookie is `Secure`. Plain HTTP on the old ports redirects or refuses, so the password no longer travels in clear. Passkeys (Face ID / Touch ID) sign in without typing the password; the password stays as fallback. Loopback is trusted only for internal calls without `X-Forwarded-*` headers. |
-| Glances | Its own password (`glances/data/glances.pwd`, a hash, not in git). `/api/4/status` (version only), `/docs` and `/openapi.json` (generic API description) stay open; they hold no system data, and everything else answers 401. |
+| Other apps | On their HTTPS address they open only with Home's login (Caddy asks Home first, [§3](#3-services)). Dockge and Glances have no other address. |
+| Limits | Every container of these stacks has a memory limit and at most 30 MB of logs, so one app can't take the whole NAS down. |
 | Secrets | `.env` files and app data are never committed. See `.gitignore` and the `.env.example` files. |
 | Paperless | Own login, sign-ups off, HTTPS only (it listens on `127.0.0.1:8010`). The folder is readable only by the owner. AI features are off: no document leaves the NAS. |
 | Runs as root | The UGREEN qBittorrent app uses `PUID=0`/`PGID=0`. |
@@ -518,7 +537,7 @@ Known limits of HTTPS:
 - **Secure DNS / iCloud Private Relay on a device at home:** the device bypasses AdGuard, so the Tailscale name doesn't resolve to the LAN address and HTTPS fails (without Tailscale). Turn them off for the home Wi-Fi, or connect Tailscale.
 - **Devices that bypass AdGuard** (secure DNS, Private Relay) also lose the guest page at home, because :3001 now redirects to the HTTPS name they can't resolve. The TV page and playlist still work.
 - **Emergency fallback:** if Caddy or the certificate fails, blank `NAS_TS_NAME` in the `.env` of `home`, `mission-control` and `netwatch` and run `docker compose up -d` in each. Plain-HTTP access with the password comes back.
-- **Caddy down:** the admin pages are unreachable over HTTPS (plain HTTP no longer serves them). Uptime Kuma's "Home" monitor alerts; fix with `docker compose up -d` in `caddy`.
+- **Caddy down:** the admin pages are unreachable over HTTPS (plain HTTP no longer serves them). Uptime Kuma's "Home" monitor alerts; fix with `docker compose up -d` in `caddy`. The same goes for Home: the other apps' HTTPS addresses ask it who you are.
 - **Stale DNS on a phone:** after switching Tailscale off, iOS may keep the tailnet address for the name for a while. It still works thanks to the firewall rule above; airplane mode on/off clears the cache.
 
 The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/issues)**: planned features, operations (off-site backup, checks after app updates), wishlist items and the small fixes deferred from code reviews.
@@ -527,6 +546,18 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 
 **2026-12-24**
 
+- **One login for every app:** each app now has an HTTPS address that opens with Home's login, and Home's links use it. Dockge and Glances are no longer reachable any other way.
+- **qBittorrent froze the NAS** at 14:27 (memory down to 5 %, every page timing out). At each start or network change it announced its 43 torrents from all 23 Docker addresses, about 51,000 requests at once. It now uses only `eth0`, with a memory cap: 61 MB after a restart instead of 3.6 GB.
+- **Memory limits and log rotation** on every container.
+- **Home** (#10, #11, #32):
+  - New alerts: memory running out, an app that stopped or isn't well, a stuck download, a late backup.
+  - **Restart** an app from its alert or from "Open or search".
+  - **Backups** tile: when the iPhone, the PC and the documents were last copied and when the disks were last checked.
+  - **Updates:** a line when newer versions exist, and the list in Settings.
+  - Night icons in the weather. Turning a page of news keeps the story you were reading.
+- **Mission Control** (#12): long ranges show the peaks instead of losing them between two points, a line says who uses the most processor and memory, a source that can't be read says so, and the page's libraries are checked against their published checksums.
+- **Docker proxy** (#12): own rules and a private socket file instead of an open local port.
+- **Uptime Kuma:** AdGuard's monitor now asks a real DNS question instead of opening its page. New monitors for Netwatch, AutoBangumi and Speedtest; three tries before saying something is down.
 - **Home, news:** back to two large stories at a time. Six small ones on two rows were too busy.
 - **Home, small fixes** (part of #11):
   - A paused download says "Paused" instead of showing a time left that never moves.

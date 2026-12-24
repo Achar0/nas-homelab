@@ -93,7 +93,9 @@ def apply(cfg, containers):
         name = c["Names"][0].lstrip("/") if c.get("Names") else None
         if name and name not in cfg["known_containers"]:
             cfg["known_containers"].append(name)
-            if not any(s["container"] == name for s in cfg["services"]):
+            # Without a network it can't have a page (the docker proxy): known, but no row
+            offline = (c.get("HostConfig") or {}).get("NetworkMode") == "none"
+            if not offline and not any(s["container"] == name for s in cfg["services"]):
                 cfg["services"].append(_new_row(name, c))
             changed = True
     for s in cfg["services"]:
