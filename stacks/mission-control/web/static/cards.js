@@ -3,7 +3,7 @@
 import { CARDS } from "./metrics.js";
 import {
   makeChart, rangeSeries, instant, instantAll, go, render, state, hooks,
-  renderRanges, summaryLine, hoverLine, legendHtml, layoutReady,
+  renderRanges, summaryLine, hoverLine, legendHtml, layoutReady, READ_ERROR,
 } from "./app.js";
 import { formatAgo, unavailable, formatCount, esc, autoRefresh, applyLayout } from "./lib.js";
 import { connections } from "./connections.js";
@@ -140,6 +140,8 @@ async function fillPanel(c, range) {
     current = data;
     chart.set(data.x, data.ys);
     $("p-context").innerHTML = summaryLine(fmt, data, range, averaged(c));
+  } else {
+    $("p-context").textContent = READ_ERROR;
   }
   c.tiles.forEach(async (t, i) => {
     if (t.labelOf) {

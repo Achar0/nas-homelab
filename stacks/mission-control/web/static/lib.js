@@ -13,6 +13,14 @@ export const RANGES = {
 // exactly one step, so each sample is read once (a 1Y chart would otherwise read everything 4x)
 export const rateWindow = (step) => `${step >= 600 ? step : Math.max(4 * step, 60)}s`;
 
+// At coarse steps (>= 10 min), wrap plain gauges so peaks aren't missed between samples
+export function forStep(query, step) {
+  if (step < 600 || !query.agg) return query.expr;
+  return query.sub
+    ? `${query.agg}_over_time((${query.expr})[${step}s:60s])`
+    : `${query.agg}_over_time(${query.expr}[${step}s])`;
+}
+
 // 1W/1M/1Y points change every 10 min to 6 h: no need to refetch them every minute
 export const autoRefresh = (range) => RANGES[range].step < 600;
 
@@ -107,4 +115,39 @@ export function applyLayout(items, order) {
   }
   const named = new Set(order.map((o) => o.id));
   return out.concat(items.filter((x) => !named.has(x.id)));
+}
+
+// Indices of real values whose neighbours are both missing (otherwise invisible with points off)
+export function isolated(ys) {
+  const out = [];
+  for (let i = 0; i < ys.length; i++) {
+    if (ok(ys[i]) && !ok(ys[i - 1]) && !ok(ys[i + 1])) out.push(i);
+  }
+  return out;
+}
+
+const CONTAINER_NAMES = {
+  adguardhome: "AdGuard",
+  qbittorrent: "qBittorrent",
+  "uptime-kuma": "Uptime Kuma",
+  autobangumi: "AutoBangumi",
+  "speedtest-tracker": "Speedtest",
+  "iphone-backup": "iPhone backup",
+};
+
+function containerName(raw) {
+  const key = String(raw || "").replace(/(?:-\d+|-app-1)$/, "").replace(/^mc-/, "");
+  if (CONTAINER_NAMES[key]) return CONTAINER_NAMES[key];
+  return key ? key[0].toUpperCase() + key.slice(1) : "";
+}
+
+// Quiet line naming the top containers by current usage, sorted largest first
+export function topLine(results, format) {
+  if (!results?.length) return "";
+  const items = results
+    .map((r) => ({ name: containerName(r.metric?.name), v: Number(r.value?.[1]) }))
+    .filter((x) => x.name && ok(x.v))
+    .sort((a, b) => b.v - a.v);
+  if (!items.length) return "";
+  return `Using the most: ${items.map((x) => `${esc(x.name)} ${format(x.v)}`).join(" · ")}`;
 }

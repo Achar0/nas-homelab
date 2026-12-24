@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { autoRefresh, applyLayout, pageLink, summaryText } from "./lib.js";
-import { RANGES, rateWindow, formatBytes, formatBitrate, formatPercent, formatTemp, summarize, toSeries } from "./lib.js";
+import { autoRefresh, applyLayout, pageLink, summaryText, forStep, isolated, topLine } from "./lib.js";
+import { RANGES, rateWindow, formatBytes, formatSize, formatBitrate, formatPercent, formatTemp, summarize, toSeries } from "./lib.js";
 
 test("ranges", () => {
   assert.deepEqual(Object.keys(RANGES), ["1H", "24H", "1W", "1M", "1Y"]);
@@ -98,4 +98,45 @@ test("summaryText says what was averaged when a chart has more than one line", (
   assert.equal(summaryText({ avg: 14, peak: 21, last: 12 }, f, "21:22"), "Average <b>14%</b> · highest <b>21%</b> at 21:22");
   assert.equal(summaryText({ avg: 14, peak: 21, last: 12 }, f, "21:22", "Read"), "Read: average <b>14%</b> · highest <b>21%</b> at 21:22");
   assert.equal(summaryText({ last: null }, f, "", "Read"), "Nothing measured in this period yet");
+});
+
+test("forStep wraps gauges at >= 600s and leaves short steps and rate queries alone", () => {
+  const qMax = { expr: "mc_qbt_upload_bytes_per_second", agg: "max" };
+  const qAvg = { expr: "mc_adguard_queries_24h", agg: "avg" };
+  const qSub = { expr: "100 * (1 - a / b)", agg: "max", sub: true };
+  const qRate = { expr: "rate(node_cpu_seconds_total[$w])" };
+  assert.equal(forStep(qMax, 15), "mc_qbt_upload_bytes_per_second");
+  assert.equal(forStep(qMax, 60), "mc_qbt_upload_bytes_per_second");
+  assert.equal(forStep(qMax, 600), "max_over_time(mc_qbt_upload_bytes_per_second[600s])");
+  assert.equal(forStep(qAvg, 1800), "avg_over_time(mc_adguard_queries_24h[1800s])");
+  assert.equal(forStep(qSub, 600), "max_over_time((100 * (1 - a / b))[600s:60s])");
+  assert.equal(forStep(qRate, 21600), "rate(node_cpu_seconds_total[$w])");
+});
+
+test("isolated finds single points whose neighbours are both missing", () => {
+  assert.deepEqual(isolated([null, 5, null]), [1]);
+  assert.deepEqual(isolated([5, null, null]), [0]);
+  assert.deepEqual(isolated([null, null, 5]), [2]);
+  assert.deepEqual(isolated([5]), [0]);
+  assert.deepEqual(isolated([1, 2, null, 4, null, 6, 7]), [3]);
+  assert.deepEqual(isolated([1, 2, 3]), []);
+  assert.deepEqual(isolated([null, NaN, null]), []);
+  assert.deepEqual(isolated([]), []);
+});
+
+test("topLine maps container names, sorts largest first, and escapes markup", () => {
+  const res = [
+    { metric: { name: "qbittorrent-app-1" }, value: [0, "265000000"] },
+    { metric: { name: "adguardhome-8080" }, value: [0, "333000000"] },
+    { metric: { name: "paperless-8000" }, value: [0, "328000000"] },
+  ];
+  assert.equal(topLine(res, formatSize), "Using the most: AdGuard 333 MB · Paperless 328 MB · qBittorrent 265 MB");
+  const special = [
+    { metric: { name: "mc-collector" }, value: [0, "2.5"] },
+    { metric: { name: "uptime-kuma-3001" }, value: [0, "1.2"] },
+    { metric: { name: "<b>bad</b>-80" }, value: [0, "0.5"] },
+  ];
+  assert.equal(topLine(special, formatPercent), "Using the most: Collector 2.5% · Uptime Kuma 1.2% · &lt;b&gt;bad&lt;/b&gt; 0.5%");
+  assert.equal(topLine([], formatSize), "");
+  assert.equal(topLine(null, formatSize), "");
 });

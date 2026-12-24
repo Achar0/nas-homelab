@@ -1,7 +1,12 @@
 // Mission Control page: state, data fetching, rendering.
 // State lives in the URL hash (#cpu/24H, #card=qbittorrent/24H) so a reload keeps the view.
-import { RANGES, rateWindow, summarize, toSeries, formatTemp, formatPercent, autoRefresh, esc, pageLink, summaryText } from "./lib.js";
+import {
+  RANGES, rateWindow, forStep, isolated, topLine, summarize, toSeries,
+  formatTemp, formatPercent, formatSize, autoRefresh, esc, pageLink, summaryText,
+} from "./lib.js";
 import { METRICS, DOCK } from "./metrics.js";
+
+export const READ_ERROR = "Can't read the measurements right now. Trying again every minute.";
 
 const $ = (id) => document.getElementById(id);
 const LIVE_MS = 15000;
@@ -37,10 +42,12 @@ export async function rangeSeries(queries, range) {
   const { seconds, step } = RANGES[range];
   const end = Math.floor(Date.now() / 1000 / step) * step;
   const start = end - seconds;
+  let failed = 0, lastErr = null;
   const results = await Promise.all(queries.map((q) =>
-    api("/api/prom/query_range", { query: expand(q.expr, step), start, end, step })
+    api("/api/prom/query_range", { query: expand(forStep(q, step), step), start, end, step })
       .then((d) => d.result?.[0] ?? { values: [] })
-      .catch(() => ({ values: [] }))));
+      .catch((e) => { failed++; lastErr = e; return { values: [] }; })));
+  if (queries.length && failed === queries.length) throw lastErr;
   return toSeries(results, start, end, step);
 }
 
@@ -89,7 +96,7 @@ export function makeChart(el, series, format, onHover, { max = null, range = () 
     ],
     series: [{}, ...series.map((s) => ({
       label: s.name, stroke: s.color, width: 2, fill: series.length > 1 ? undefined : fill(s.color), spanGaps: false,
-      points: { show: false },
+      points: { show: true, size: 5, fill: s.color, filter: (u, si) => isolated(u.data[si]) },
     }))],
     hooks: { setCursor: [(u) => onHover(u.cursor.idx ?? null)] },
   };
@@ -163,6 +170,7 @@ async function renderFlow() {
   $("eyebrow").textContent = `${m.label} · ${rangeName[range]}`;
   renderRanges($("ranges"), range, (r) => go({ range: r }));
   document.querySelectorAll(".tiles .tile").forEach((t) => t.setAttribute("aria-pressed", t.dataset.id === m.id));
+  refreshTop();
   const series = seriesOf(m);
   const key = `${m.id}`;
   if (chartFor !== key) {
@@ -184,10 +192,27 @@ async function renderFlow() {
     $("context").innerHTML = summaryLine(m, data, range, firstOf(series));
     $("chart").querySelector(".empty")?.remove();
   } catch {
-    $("context").textContent = "Can't read the measurements right now. Trying again every minute.";
+    $("context").textContent = READ_ERROR;
   } finally {
     $("chart").classList.remove("fading");
   }
+}
+
+const TOP_QUERY = {
+  cpu: { expr: "topk(3, mc_container_cpu_percent)", format: formatPercent },
+  mem: { expr: "topk(3, mc_container_memory_bytes)", format: formatSize },
+};
+let topFor = "";
+
+async function refreshTop() {
+  const metric = state.metric, q = TOP_QUERY[metric];
+  if (!q) { topFor = ""; $("top").hidden = true; $("top").innerHTML = ""; return; }
+  if (topFor !== metric) { $("top").hidden = true; $("top").innerHTML = ""; }
+  const line = await instantAll(q.expr).then((r) => topLine(r, q.format)).catch(() => "");
+  if (state.metric !== metric) return;
+  topFor = metric;
+  $("top").innerHTML = line;
+  $("top").hidden = !line;
 }
 
 function buildTiles() {
@@ -199,11 +224,14 @@ function buildTiles() {
 }
 
 async function refreshLive() {
-  await Promise.all(METRICS.map(async (m) => {
-    const v = await instant(m.queries[0].expr).catch(() => null);
-    $(`tv-${m.id}`).textContent = m.format(v);
-    if (m.id === state.metric && !state.open) $("hero").textContent = m.format(v);
-  }));
+  await Promise.all([
+    ...METRICS.map(async (m) => {
+      const v = await instant(m.queries[0].expr).catch(() => null);
+      $(`tv-${m.id}`).textContent = m.format(v);
+      if (m.id === state.metric && !state.open) $("hero").textContent = m.format(v);
+    }),
+    refreshTop(),
+  ]);
 }
 
 async function refreshSparks() {

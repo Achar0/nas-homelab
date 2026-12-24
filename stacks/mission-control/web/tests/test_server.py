@@ -1,3 +1,4 @@
+import hashlib
 import http.client
 import json
 import os
@@ -169,6 +170,62 @@ class Layout(unittest.TestCase):
         server.HOME = "http://127.0.0.1:1"
         self.assertEqual(self.call(cookie())[0], 502)
 
+
+class Vendor(unittest.TestCase):
+    def setUp(self):
+        self.hits = []
+        self.files = {"ok.js": b"console.log(1);", "bad.js": b"tampered"}
+        files, hits = self.files, self.hits
+
+        class CDN(BaseHTTPRequestHandler):
+            def do_GET(self):
+                name = self.path.lstrip("/")
+                hits.append(name)
+                body = files[name]
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.cdn = ThreadingHTTPServer(("127.0.0.1", 0), CDN)
+        self.addCleanup(self.cdn.server_close)
+        self.addCleanup(self.cdn.shutdown)
+        threading.Thread(target=self.cdn.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.cdn.server_address[1]}"
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(setattr, server, "DATA", server.DATA)
+        self.addCleanup(setattr, server, "VENDOR", server.VENDOR)
+        server.DATA = self.tmp
+
+    def test_vendor_verifies_sha256_on_download_and_disk(self):
+        good_hash = hashlib.sha256(self.files["ok.js"]).hexdigest()
+        server.VENDOR = {
+            "ok.js": (f"{self.base}/ok.js", good_hash),
+            "bad.js": (f"{self.base}/bad.js", "0" * 64),
+        }
+        server.ensure_vendor()
+        ok_path = os.path.join(self.tmp, "vendor", "ok.js")
+        bad_path = os.path.join(self.tmp, "vendor", "bad.js")
+        self.assertTrue(os.path.exists(ok_path))
+        self.assertFalse(os.path.exists(bad_path))
+        self.assertFalse(os.path.exists(bad_path + ".part"))
+
+        # Valid file on disk is not redownloaded
+        self.hits.clear()
+        server.VENDOR = {"ok.js": (f"{self.base}/ok.js", good_hash)}
+        server.ensure_vendor()
+        self.assertEqual(self.hits, [])
+
+        # Corrupted file on disk is deleted and redownloaded
+        with open(ok_path, "wb") as f:
+            f.write(b"corrupted")
+        server.ensure_vendor()
+        self.assertEqual(self.hits, ["ok.js"])
+        with open(ok_path, "rb") as f:
+            self.assertEqual(f.read(), self.files["ok.js"])
 
 
 if __name__ == "__main__":
