@@ -409,6 +409,28 @@ class FollowsTheRules(unittest.TestCase):
 
 
 
+class DiskCheck(unittest.TestCase):
+    def cards(self, state=None, **more):
+        return run({"prom": {**PROM_OK, **more}}, state)
+
+    def test_nothing_found(self):
+        self.assertEqual(self.cards(disk_errors=0.0, raid_differs=0)[0], [])
+        self.assertEqual(self.cards(disk_errors=None, raid_differs=None)[0], [])
+
+    def test_damaged_files_are_urgent_and_more_of_them_is_news(self):
+        items, urgent, pushes, state = self.cards(disk_errors=1.0)
+        self.assertEqual((urgent["title"], len(pushes)), ("Some files are damaged", 1))
+        self.assertIn("1 time.", items[0]["detail"])
+        attention.dismiss(state, "damage:1")
+        self.assertEqual(self.cards(state, disk_errors=1.0)[0], [])
+        self.assertEqual(self.cards(state, disk_errors=3.0)[1]["id"], "damage:3")
+
+    def test_disks_that_differ_are_a_warning(self):
+        items, urgent, _, _ = self.cards(raid_differs=256)
+        self.assertEqual((items[0]["id"], items[0]["level"], urgent), ("raid-differs", "normal", None))
+        self.assertIn("128 KB", items[0]["detail"])
+
+
 class Episodes(unittest.TestCase):
     FINE = {"missing": [], "looked": NOW - 600, "failing": []}
 

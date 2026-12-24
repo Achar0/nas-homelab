@@ -46,7 +46,7 @@ def _plain_name(monitor):
 def _rank(cid):
     """(severity, line) for one condition; lower is more serious."""
     kind, _, rest = cid.partition(":")
-    if kind in ("raid", "smart"):
+    if kind in ("raid", "smart", "damage", "raid-differs"):
         return 0, STORAGE
     if kind == "kuma-down":
         return 1, _plain_name(rest)

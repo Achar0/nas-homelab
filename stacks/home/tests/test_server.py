@@ -26,6 +26,24 @@ class Proxy(unittest.TestCase):
         self.assertIsNone(server.prom_target("/api/prom/admin/tsdb/delete_series", ""))
 
 
+class RaidDiffers(unittest.TestCase):
+    def read(self, **files):
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in files.items():
+                with open(os.path.join(d, name), "w") as f:
+                    f.write(text + "\n")
+            self.addCleanup(setattr, server, "RAID", server.RAID)
+            server.RAID = d
+            return server.raid_differs()
+
+    def test_only_a_finished_check_counts(self):
+        done = {"sync_action": "idle", "last_sync_action": "check", "mismatch_cnt": "128"}
+        self.assertEqual(self.read(**done), 128)
+        self.assertIsNone(self.read(**{**done, "sync_action": "check"}))
+        self.assertIsNone(self.read(**{**done, "last_sync_action": "resync"}))
+        self.assertIsNone(self.read())
+
+
 class Tick(unittest.TestCase):
     def test_save_failure_still_updates_and_pushes(self):
         sent = []

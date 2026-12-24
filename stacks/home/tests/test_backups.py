@@ -18,7 +18,7 @@ class Backups(unittest.TestCase):
             self.assertEqual(backups.read({"pc": path, "disks": os.path.join(d, "none")}), {"pc": NOW})
 
     def test_view_keeps_the_order_and_says_what_is_late(self):
-        rows = backups.view({"disks": NOW - 99 * 86400, "iphone": NOW - 8 * 86400, "pc": NOW - 100}, NOW)
+        rows = backups.view({"disks": NOW - 39 * 86400, "iphone": NOW - 8 * 86400, "pc": NOW - 100}, NOW)
         self.assertEqual([(r["id"], r["late"]) for r in rows], [("iphone", True), ("pc", False), ("disks", False)])
         self.assertEqual(backups.view({}, NOW), [])
         self.assertEqual(backups.view(None, NOW), [])

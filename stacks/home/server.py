@@ -209,11 +209,27 @@ def read_mem_top():
     return (app_name(r[0]["metric"]["name"]), float(r[0]["value"][1]), r[0]["metric"]["name"]) if r else None
 
 
+RAID = E("RAID_STATE", "/sys/block/md1/md")   # what the monthly check found (scripts/nas-check.sh)
+
+
+def raid_differs():
+    """Sectors that aren't the same on both disks. None while they are being compared, or if that can't be read."""
+    def read(name):
+        with open(os.path.join(RAID, name)) as f:
+            return f.read().strip()
+    try:
+        return int(read("mismatch_cnt")) if read("sync_action") == "idle" and read("last_sync_action") == "check" else None
+    except (OSError, ValueError):
+        return None
+
+
 def read_prom():
     return {
         "md_active": prom_one('node_md_disks{device="md1",state="active"}'),
         "md_required": prom_one('node_md_disks_required{device="md1"}'),
         "smart_status": prom_by("smartctl_device_smart_status", "device"),
+        "disk_errors": prom_one("sum(node_btrfs_device_errors_total)"),
+        "raid_differs": raid_differs(),
         "drive_temp": prom_by('smartctl_device_temperature{temperature_type="current"}', "device"),
         "free_ratio": prom_one('node_filesystem_avail_bytes{mountpoint="/volume1"} / node_filesystem_size_bytes{mountpoint="/volume1"}'),
         "free_bytes": prom_one('node_filesystem_avail_bytes{mountpoint="/volume1"}'),

@@ -73,6 +73,15 @@ def _prom(p, now, rules):
         if ok == 0:
             out.append(_cond(f"smart:{dev}", "prom", "urgent", f"{_drive(dev)} is failing",
                              "Its own health check failed. Back up what matters, then replace it.", "ugos"))
+    # Found while reading, mostly by the monthly check. The count is in the id: more damage is a new alert
+    if p.get("disk_errors"):
+        n = int(p["disk_errors"])
+        out.append(_cond(f"damage:{n}", "prom", "urgent", "Some files are damaged",
+                         f"The disks gave back wrong data {n} time{'s' if n > 1 else ''}. On the PC, scripts/nas-check.sh status says which files: "
+                         "bring those back from a snapshot.", "ugos"))
+    if p.get("raid_differs"):
+        out.append(_cond("raid-differs", "prom", "normal", "The two disks aren't identical",
+                         f"{max(1, round(p['raid_differs'] / 2))} KB differ. Your files still open. Run the disk check again: if this stays, a disk may be wearing out.", "ugos"))
     for dev, t in (p.get("drive_temp") or {}).items():
         if t is not None and t > rules["hot_c"]:
             out.append(_cond(f"hot:{dev}", "prom", "normal", f"{_drive(dev)} is running hot",
@@ -211,7 +220,7 @@ def evaluate(inputs, state, now, rules=DEFAULT_RULES):
     for cid, inc in list(incidents.items()):
         if inc.get("src") in known_srcs:
             inc["src_seen"] = now
-        elif inc.get("resolved_at") is None and cid != "raid" and not cid.startswith("smart:"):
+        elif inc.get("resolved_at") is None and cid != "raid" and not cid.startswith(("smart:", "damage:")):
             # a failing drive stays listed until something says it is fine
             if now - inc.setdefault("src_seen", now) > KEEP_UNCHECKED:
                 del incidents[cid]

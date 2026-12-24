@@ -1,0 +1,20 @@
+# AdGuard for the phones and laptops that are away from home, over Tailscale.
+# AdGuard itself only listens on the home network: tied to the Tailscale address too, it couldn't start before Tailscale,
+# and the whole house would wait for it. This forwarder can: until the address exists it just tries again.
+# Separate stack on purpose: whatever happens here, the DNS at home doesn't notice.
+services:
+  adguard-away:
+    image: adguard/dnsproxy:latest
+    container_name: adguard-away
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    command:
+      - --listen=${NAS_TS_IP:?the NAS's Tailscale address, in .env}   # reachable from the tailnet only
+      - --port=53
+      - --upstream=192.168.1.14:53

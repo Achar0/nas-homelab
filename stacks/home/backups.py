@@ -11,7 +11,7 @@ JOBS = (
     ("iphone", "iPhone", 7, "Keep it at home on the Wi-Fi in the evening, and type the PIN when it asks."),
     ("pc", "PC", 7, "Leave it on at home for a while: it copies itself within the hour."),
     ("documents", "Documents", 3, "They are copied every night at 02:30. If this stays, restart Paperless in Dockge."),
-    ("disks", "Disk check", 100, "Reads every file once to find damage early. On the PC: scripts/nas-check.sh"),
+    ("disks", "Disk check", 40, "It runs by itself on the first Sunday of the month. If this stays, on the PC run scripts/nas-check.sh install"),
 )
 
 
