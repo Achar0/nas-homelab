@@ -154,11 +154,12 @@ All stacks live in `/volume1/docker/<stack>/` on the NAS and in [`stacks/`](stac
 | Mission Control | http://192.168.1.14:8800 (redirects to `https://<nas-name>.<tailnet>.ts.net:8843`) | `mission-control` | Performance history (1 year) + service stats, one screen, needs the admin login (own code + Prometheus) |
 | Minecraft | `192.168.1.14:25565` | `minecraft_server` | Fabric server, whitelisted; **normally stopped** |
 | iPhone backup | — | `iphone-backup` | Daily encrypted full iPhone backup over Wi-Fi to the owner's home folder, started in the evening with a PIN prompt (usbmuxd + netmuxd + libimobiledevice) |
+| quando-esco | — (its own Telegram bot) | `quando-esco` + code in [quando-esco](https://github.com/Achar0/quando-esco) | Says when to leave the house: trips by public transport in any city, delays, and a message before lessons and exams |
 | Tailscale | — | `tailscale` | Remote access: node `nas` plus a subnet route for the home LAN |
 | Firefox | http://192.168.1.14:5888 | UGREEN app (`@appstore`) | Browser on the NAS; also used for headless screenshots |
 | UGOS / Theater | `https://<nas-name>.<tailnet>.ts.net:9943` (fallback: https://192.168.1.14:9443, self-signed) | built in | NAS admin, 影视中心 (media library) |
 
-Containers are named `name-port` (`autobangumi-7892`), except `tailscale` (no port) and the UGOS-managed apps.
+Containers are named `name-port` (`autobangumi-7892`), except the ones without a port (such as `tailscale` and `quando-esco`) and the UGOS-managed apps.
 
 Notes per service:
 
@@ -168,6 +169,19 @@ Notes per service:
   - USB goes through the standard `usbmuxd` (run with `-p`: its preflight hung on iOS 27). netmuxd runs in shim mode in front of it and only adds Wi-Fi devices found by mDNS (`_apple-mobdev2._tcp`, host networking). netmuxd's own USB driver wedged after long sessions (`Mux error -8`).
   - netmuxd sometimes misses the iPhone's announcement (it shares port 5353 with UGOS's avahi); when the iPhone isn't visible the scripts restart only netmuxd, which finds it again within seconds.
   - One-time setup with the iPhone on the NAS's USB port: `docker exec -it iphone-backup iphone-pair` (pair, turn on Wi-Fi connections, turn on encryption), then a first full backup with `iphone-backup --usb`. `iphone-status` shows the state; `data/status.json` is there for dashboards.
+
+- **quando-esco**
+  - A second Telegram bot, separate from Home's ([§5](#5-home-landing-page)): that one is about the NAS, this one is about getting around. Each has its own token, so one can be replaced or switched off without the other.
+  - Only its [compose file](stacks/quando-esco/compose.yaml) is mirrored here. The code, its tests and what it can do are in [its own repo](https://github.com/Achar0/quando-esco).
+  - It only connects out: to Telegram, [Transitous](https://transitous.org/) (routes and timetables), ViaggiaTreno (train delays) and HelloBus (buses in Bologna). No port, so nothing for Caddy or Uptime Kuma to watch; Home says so if the container stays stopped.
+  - It answers one private chat, the owner's. The token is in `.env`; lessons, saved places and past delays are in `data/`, a folder only the owner can open. Telegram can read the messages, as with any bot.
+  - **If `data/` is lost:** the log shows a new link to pair the phone (`docker logs quando-esco`), then send the calendar again. There is no separate backup.
+  - **Update**, from its repo on the PC (`.env` and `data/` are not touched; the build takes about 3 min):
+
+    ```sh
+    git archive HEAD compose.yaml Dockerfile .dockerignore .env.example requirements.txt quando_esco \
+      | ssh <user>@192.168.1.14 'cd /volume1/docker/quando-esco && tar -xf - && docker compose up -d --build'
+    ```
 
 - **AdGuard Home**
   - Port 53 is bound to `192.168.1.14` only. Binding `0.0.0.0:53` clashes with the dnsmasq that UGOS runs for its VMs.
@@ -534,6 +548,7 @@ Root-only tasks:
 | Admin login | Home's `/admin/` and APIs, Mission Control and Netwatch refuse without the session cookie (HttpOnly, SameSite=Strict). Admin pages are served over HTTPS (Caddy, certificate from Tailscale) and the session cookie is `Secure`. Plain HTTP on the old ports redirects or refuses, so the password no longer travels in clear. Passkeys (Face ID / Touch ID) sign in without typing the password; the password stays as fallback. Loopback is trusted only for internal calls without `X-Forwarded-*` headers. |
 | Other apps | On their HTTPS address they open only with Home's login (Caddy asks Home first, [§3](#3-services)). Dockge and Glances have no other address. |
 | Telegram bot | Off until a token is added. Answers one private chat, read-only except for restarting an app after a second tap. Setting it up needs Home's login. |
+| quando-esco | Own bot and token, answers one private chat. The container has a read-only system, no extra privileges, no port and no access to the shares or to Docker. Calendars are read in a separate process with limits on time and memory, which never sees the token. |
 | Limits | Every container of these stacks has a memory limit and at most 30 MB of logs, so one app can't take the whole NAS down. |
 | Secrets | `.env` files and app data are never committed. See `.gitignore` and the `.env.example` files. |
 | Paperless | Own login, sign-ups off, HTTPS only (it listens on `127.0.0.1:8010`). The folder is readable only by the owner. AI features are off: no document leaves the NAS. |
@@ -557,6 +572,7 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 
 **2026-12-24**
 
+- **quando-esco** joins the NAS: a [Telegram bot](https://github.com/Achar0/quando-esco) that says when to leave the house, with delays, and writes before lessons and exams. Its compose file is mirrored here, the code has its own repo. On the map: a new component and the flow "When to leave for a lesson".
 - **One login for every app:** each app now has an HTTPS address that opens with Home's login, and Home's links use it. Dockge and Glances are no longer reachable any other way.
 - **qBittorrent froze the NAS** at 14:27 (memory down to 5 %, every page timing out). At each start or network change it announced its 43 torrents from all 23 Docker addresses, about 51,000 requests at once. It now uses only `eth0`, with a memory cap: 61 MB after a restart instead of 3.6 GB.
 - **Memory limits and log rotation** on every container.

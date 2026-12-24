@@ -19,7 +19,7 @@ window.HOMELAB = {
     { id: "outside", label: "Outside", c0: 0, c1: 0, r0: 0, r1: 2 },
     { id: "lan", label: "Home network", c0: 1, c1: 1, r0: 1, r1: 4 },
     { id: "edge", label: "Edge", c0: 2, c1: 2, r0: 0, r1: 2, part: "nas" },
-    { id: "apps", label: "Own apps", c0: 3, c1: 3, r0: 0, r1: 3, part: "nas" },
+    { id: "apps", label: "Own apps", c0: 3, c1: 3, r0: 0, r1: 4, part: "nas" },
     { id: "media", label: "Media & documents", c0: 4, c1: 4, r0: 0, r1: 3, part: "nas" },
     { id: "ops", label: "Monitoring & ops", c0: 5, c1: 5, r0: 0, r1: 4, part: "nas" },
     { id: "storage", label: "Storage · /volume1 btrfs", c0: 2, c1: 5, r0: 5, r1: 6, part: "nas" },
@@ -143,6 +143,17 @@ window.HOMELAB = {
       facts: { "Alerts": "private ntfy.sh topic", "AdGuard monitor": "a real DNS question", "Theater monitor": "Ignore TLS errors (self-signed :9443)" },
       notes: ["Pre-upgrade 1.23.17 data kept in data.bak-1.23.17."],
       onFail: "Outages go unnoticed until you look.",
+    },
+    {
+      id: "quando", label: "quando-esco", sub: "Telegram bot · no port", icon: "train", col: 3, row: 4,
+      needs: ["nas", "volume", "internet"],
+      facts: { "Does": "says when to leave, by train, metro, tram or bus", "Asks": "Transitous, ViaggiaTreno, HelloBus", "Answers": "only its owner, on Telegram", "Code": "Achar0/quando-esco" },
+      notes: [
+        "A bot of its own, separate from Home's: this one is for getting around, that one is for the NAS.",
+        "Only connects out, so nothing is open on the router or on the home network.",
+        "The calendar is kept in data/ on the NAS. The route service only gets the start, the destination and the time.",
+      ],
+      onFail: "No trips, and no message before a lesson. Home says so if it stays stopped. Nothing else depends on it.",
     },
 
     // Media
@@ -313,6 +324,7 @@ window.HOMELAB = {
     { a: "kuma", b: "adguard", type: "dns", quiet: true },
     { a: "kuma", b: "internet", type: "push", quiet: true, label: "ntfy" },
     { a: "netwatch", b: "internet", type: "push", quiet: true },
+    { a: "quando", b: "internet", type: "wan", quiet: true, label: "Telegram, timetables" },
 
     { a: "nas", b: "volume", type: "storage" },
     { a: "volume", b: "hdd1", type: "storage" },
@@ -355,6 +367,16 @@ window.HOMELAB = {
         "Home keeps a question open with Telegram, so the message arrives without any port open on the router.",
         "Home checks that the chat is the owner's; anyone else gets no answer.",
         "It answers with the numbers it already has from Prometheus. A restart needs a second tap.",
+      ],
+    },
+    {
+      id: "lesson", title: "When to leave for a lesson",
+      path: ["quando", "internet", "quando", "internet", "remote"],
+      steps: [
+        "At 20:30 quando-esco looks at tomorrow's lessons and asks Transitous how to get there.",
+        "The trips come back, and it checks the delays of the trains with ViaggiaTreno.",
+        "It writes to you through Telegram, without waiting for a question.",
+        "The phone shows when to leave and how to get back. Tomorrow it writes again only if something changes, and just before you leave.",
       ],
     },
     {
