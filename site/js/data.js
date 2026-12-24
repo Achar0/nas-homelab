@@ -324,7 +324,7 @@ window.HOMELAB = {
     { a: "kuma", b: "adguard", type: "dns", quiet: true },
     { a: "kuma", b: "internet", type: "push", quiet: true, label: "ntfy" },
     { a: "netwatch", b: "internet", type: "push", quiet: true },
-    { a: "quando", b: "internet", type: "wan", quiet: true, label: "Telegram, timetables" },
+    { a: "quando", b: "internet", type: "push", quiet: true, label: "Telegram, timetables" },
 
     { a: "nas", b: "volume", type: "storage" },
     { a: "volume", b: "hdd1", type: "storage" },
@@ -342,7 +342,7 @@ window.HOMELAB = {
     app: { label: "App to app (HTTP)", layer: "services" },
     metrics: { label: "Metrics scrape", layer: "services" },
     docker: { label: "Docker socket", layer: "services" },
-    push: { label: "Push alert (ntfy)", layer: "services" },
+    push: { label: "Messages (ntfy, Telegram)", layer: "services" },
     storage: { label: "Storage", layer: "storage" },
   },
 
