@@ -30,7 +30,7 @@ function renderDownloads(d) {
   const label = (x) => esc(`${x.show} · ${x.ep}`);
   const done = d.arrived.map((a) => `<div class="ep"><b>${label(a)}</b><span>Ready · ${esc(formatAgo(a.at))}</span></div>`);
   const active = d.downloading.map((x) => `<div class="ep ${x.stalled ? "stalled" : ""}"><b>${label(x)}</b>
-    <span>${Math.floor(x.progress * 100)}%${x.stalled ? " · waiting" : x.eta ? ` · about ${Math.ceil(x.eta / 60)} min left` : ""}</span>
+    <span>${Math.floor(x.progress * 100)}%${x.paused ? " · paused" : x.stalled ? " · waiting" : x.eta ? ` · about ${Math.ceil(x.eta / 60)} min left` : ""}</span>
     <div class="bar"><i style="width:${(x.progress * 100).toFixed(1)}%"></i></div></div>`);
   const other = otherLabel(d.other);
   const cards = [...done, ...active, ...(other ? [`<div class="ep none">${esc(other)}</div>`] : [])];

@@ -122,6 +122,45 @@ class Kuma(unittest.TestCase):
         self.assertIsNone(urgent)
 
 
+    def test_pending_neither_raises_nor_resolves(self):
+        self.assertEqual(run({"kuma": {"AdGuard": 2}})[0], [])        # still retrying: not down yet
+        state = {}
+        run({"kuma": {"AdGuard": 0}}, state, NOW)
+        items, _, _, _ = run({"kuma": {"AdGuard": 2}}, state, NOW + 60)   # Kuma restarted: not proof that it works
+        self.assertFalse(by_id(items, "kuma-down:AdGuard")["resolved"])
+        items, _, _, _ = run({"kuma": {"AdGuard": 1}}, state, NOW + 120)
+        self.assertTrue(by_id(items, "kuma-down:AdGuard")["resolved"])
+
+
+class LostSource(unittest.TestCase):
+    """A source that never answers again can't resolve its alerts: they expire after a week."""
+    DAY = 86400
+
+    def test_expires_after_a_week_without_the_source(self):
+        state = {}
+        run({"kuma": {"AdGuard": 0}}, state, NOW)
+        self.assertEqual(len(run({}, state, NOW + 6 * self.DAY)[0]), 1)
+        self.assertEqual(run({}, state, NOW + 8 * self.DAY)[0], [])
+
+    def test_a_reading_restarts_the_week(self):
+        state = {}
+        run({"kuma": {"AdGuard": 0}}, state, NOW)
+        run({"kuma": {"AdGuard": 0}}, state, NOW + 6 * self.DAY)
+        self.assertEqual(len(run({}, state, NOW + 8 * self.DAY)[0]), 1)
+
+    def test_incidents_saved_before_this_rule_get_a_full_week(self):
+        state = {}
+        run({"kuma": {"AdGuard": 0}}, state, NOW)
+        del state["incidents"]["kuma-down:AdGuard"]["src_seen"]
+        self.assertEqual(len(run({}, state, NOW + 30 * self.DAY)[0]), 1)
+        self.assertEqual(run({}, state, NOW + 38 * self.DAY)[0], [])
+
+    def test_a_failing_drive_never_expires(self):
+        state = {}
+        run({"prom": {**PROM_OK, "md_active": 1}}, state, NOW)
+        self.assertEqual(run({}, state, NOW + 60 * self.DAY)[1]["id"], "raid")
+
+
 class Prom(unittest.TestCase):
     def test_raid_degraded_urgent(self):
         items, urgent, _, _ = run({"prom": {**PROM_OK, "md_active": 1}})

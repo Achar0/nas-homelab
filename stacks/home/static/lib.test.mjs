@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { esc, formatAgo, step, deckShape, inPages, greeting, fmtTB, fmtMbps, otherLabel, applyLayout, moveItem, pageLink, findActions, quietLine, channelLine } from "./lib.js";
+import { esc, formatAgo, step, pageSize, inPages, greeting, fmtTB, fmtMbps, otherLabel, applyLayout, moveItem, pageLink, findActions, quietLine, channelLine } from "./lib.js";
 
 test("step clamps at both ends", () => {
   assert.equal(step(0, -1, 10), 0);
@@ -10,11 +10,10 @@ test("step clamps at both ends", () => {
   assert.equal(step(5, 1, 3, 2), 1);       // list shrank under us
 });
 
-test("deckShape: as many stories as fit without leaving cards half empty", () => {
-  assert.deepEqual(deckShape(1530, 640), { cols: 3, rows: 2 });
-  assert.deepEqual(deckShape(1530, 400), { cols: 3, rows: 1 });   // alerts took the room
-  assert.deepEqual(deckShape(1024, 640), { cols: 2, rows: 2 });
-  assert.deepEqual(deckShape(372, 800), { cols: 1, rows: 1 });    // phone: always one at a time
+test("pageSize: two stories side by side, one on phones", () => {
+  assert.equal(pageSize(2400), 2);
+  assert.equal(pageSize(700), 2);
+  assert.equal(pageSize(372), 1);
 });
 
 test("inPages", () => {

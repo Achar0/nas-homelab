@@ -20,11 +20,8 @@ export function step(index, delta, count, visible = 1) {
   return Math.min(last, Math.max(0, Math.min(index, last) + delta));
 }
 
-// News: how many stories one page of the deck holds. A story is a headline and three or four lines, so a tall deck takes two rows.
-export function deckShape(width, height) {
-  const cols = width >= 1200 ? 3 : width >= 700 ? 2 : 1;
-  return { cols, rows: cols > 1 && height >= 480 ? 2 : 1 };
-}
+// News: two large stories side by side, one on phones (six small ones were tried and were too busy)
+export const pageSize = (width) => (width >= 700 ? 2 : 1);
 
 export function inPages(list, size) {
   const out = [];

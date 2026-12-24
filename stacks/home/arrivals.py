@@ -7,6 +7,7 @@ import re
 
 WINDOW = 48 * 3600
 STALLED = {"stalledDL", "metaDL", "missingFiles", "error"}
+PAUSED = {"stoppedDL", "pausedDL"}   # qBittorrent 5 and 4
 
 _PATH = re.compile(r"(?:^|/)(?P<show>[^/]+?) S(?P<s>\d{1,2})E(?P<e>\d{1,4})(?:-E\d+)?\.[A-Za-z0-9]+$")
 _FANSUB = re.compile(r"^\[[^\]]+\]\s*(?P<show>.+?)\s+-\s+(?P<e>\d{1,4})(?:v\d)?(?:\s*[\[(].*)?(?:\.[A-Za-z0-9]+)?$")
@@ -47,8 +48,9 @@ def build(torrents, now):
             if t.get("completion_on", 0) > now - WINDOW:
                 arrived.append({"show": show, "ep": ep, "at": t["completion_on"], "known": _known(ep)})
         else:
-            stalled = t["state"] in STALLED
+            stalled, paused = t["state"] in STALLED, t["state"] in PAUSED
             downloading.append({"show": show, "ep": ep, "progress": round(t["progress"], 3),
-                                "eta": None if stalled or t.get("eta", 0) >= 8640000 else t["eta"], "stalled": stalled, "known": _known(ep)})
+                                "eta": None if stalled or paused or t.get("eta", 0) >= 8640000 else t["eta"],
+                                "stalled": stalled, "paused": paused, "known": _known(ep)})
     arrived.sort(key=lambda a: -a["at"])
     return {"arrived": arrived[:12], "downloading": downloading}

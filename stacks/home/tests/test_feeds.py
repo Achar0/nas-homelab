@@ -24,6 +24,12 @@ class Parse(unittest.TestCase):
             self.assertEqual(it["source"], source)
             self.assertTrue(it["id"])
 
+    def test_atom_link_without_href_skips_only_that_story(self):
+        xml = ('<feed xmlns="http://www.w3.org/2005/Atom">'
+               '<entry><title>No address</title><link rel="alternate"/></entry>'
+               '<entry><title>Second link works</title><link rel="alternate"/><link href="https://example.com/b"/></entry></feed>')
+        self.assertEqual([i["link"] for i in feeds.parse(xml, "S", "tech", "en")], ["https://example.com/b"])
+
     def test_parse_rss(self):
         self.check(feeds.parse(fx("rss_sample.xml"), "Il Sole 24 Ore", "tech", "it"), "Il Sole 24 Ore")
 

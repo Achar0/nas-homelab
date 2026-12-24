@@ -176,7 +176,7 @@ async function refreshArrivals() {
   const done = (data.arrived || []).map((a) => `<div class="ep"><b>${label(a)}</b><span>Ready · ${esc(formatAgo(a.at))}</span></div>`);
   // Still on its way: a click opens qBittorrent, where a stuck one can be looked at
   const dl = (data.downloading || []).map((d) => `<a class="ep ${d.stalled ? "stalled" : ""}" ${linkAttrs(8888)}><b>${label(d)}</b>
-    <span>${d.stalled ? "Stuck, nobody is sending it" : d.eta ? `${Math.ceil(d.eta / 60)} min left` : "Downloading"} · ${Math.floor(d.progress * 100)}%</span>
+    <span>${d.paused ? "Paused" : d.stalled ? "Stuck, nobody is sending it" : d.eta ? `${Math.ceil(d.eta / 60)} min left` : "Downloading"} · ${Math.floor(d.progress * 100)}%</span>
     <div class="bar"><i style="width:${(d.progress * 100).toFixed(1)}%"></i></div></a>`);
   $("eps").innerHTML = [...done, ...dl].join("") || `<div class="ep none">Nothing new in the last 2 days</div>`;
 }

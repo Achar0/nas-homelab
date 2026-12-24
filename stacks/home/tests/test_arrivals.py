@@ -55,6 +55,13 @@ class Build(unittest.TestCase):
         self.assertTrue(out["downloading"][0]["stalled"])
         self.assertIsNone(out["downloading"][0]["eta"])
 
+    def test_paused_is_not_downloading_or_stuck(self):
+        for state in ("stoppedDL", "pausedDL"):   # qBittorrent 5 and 4
+            d = arrivals.build([tor("[G] Show F - 01 [1080p].mkv", "/f.mkv", 0, 0.3, state, 500)], NOW)["downloading"][0]
+            self.assertEqual((d["paused"], d["stalled"], d["eta"]), (True, False, None), state)
+        d = arrivals.build([tor("[G] Show F - 01 [1080p].mkv", "/f.mkv", 0, 0.3, "downloading", 500)], NOW)["downloading"][0]
+        self.assertFalse(d["paused"])
+
 
 if __name__ == "__main__":
     unittest.main()

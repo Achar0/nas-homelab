@@ -1,5 +1,5 @@
 // News carousel: one page of stories at a time (buttons, ← → keys, swipe that follows the finger).
-import { step, deckShape, inPages } from "./lib.js";
+import { step, pageSize, inPages } from "./lib.js";
 
 export function mountCarousel(deck, track, { onMove = () => {} } = {}) {
   let cards = [], page = 0, pages = 0, size = 0;
@@ -16,10 +16,8 @@ export function mountCarousel(deck, track, { onMove = () => {} } = {}) {
     if (next !== page) { page = next; place(); }
   }
   function layout(first) {
-    const { cols, rows } = deckShape(deck.clientWidth, deck.clientHeight);
-    size = cols * rows;
-    track.style.setProperty("--cols", cols);
-    track.style.setProperty("--rows", rows);
+    size = pageSize(deck.clientWidth);
+    track.style.setProperty("--cols", size);
     const groups = inPages(cards, size);
     pages = groups.length;
     track.innerHTML = groups.map((g) => `<div class="page">${g.join("")}</div>`).join("");
@@ -27,8 +25,7 @@ export function mountCarousel(deck, track, { onMove = () => {} } = {}) {
     place(false);
   }
   function resized() {
-    const { cols, rows } = deckShape(deck.clientWidth, deck.clientHeight);
-    if (cols * rows !== size) layout(page * size); else place(false);   // new shape: keep the story that was first
+    if (pageSize(deck.clientWidth) !== size) layout(page * size); else place(false);   // new shape: keep the story that was first
   }
 
   // Swipe / drag: the track follows the pointer 1:1, then settles one page over if the

@@ -43,6 +43,47 @@ class Tick(unittest.TestCase):
         self.assertEqual(server.LATEST["attention"]["urgent"]["id"], "raid")
 
 
+class StateFile(unittest.TestCase):
+    def setUp(self):
+        before, path, d = dict(server.STATE), server.STATE_PATH, tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.addCleanup(lambda: (server.STATE.clear(), server.STATE.update(before), setattr(server, "STATE_PATH", path)))
+        server.STATE_PATH = os.path.join(d.name, "state.json")
+        server.STATE.clear()
+
+    def test_unreadable_file_is_kept_aside(self):
+        with open(server.STATE_PATH, "w") as f:
+            f.write('{"incidents": {"ra')
+        server.load_state()
+        self.assertEqual(server.STATE, {})
+        with open(server.STATE_PATH + ".bad") as f:
+            self.assertEqual(f.read(), '{"incidents": {"ra')
+
+    def test_file_that_is_not_an_object_is_kept_aside(self):
+        with open(server.STATE_PATH, "w") as f:
+            f.write("[1]")
+        server.load_state()
+        self.assertEqual(server.STATE, {})
+        self.assertTrue(os.path.exists(server.STATE_PATH + ".bad"))
+
+    def test_missing_file_is_a_normal_first_start(self):
+        server.load_state()
+        self.assertFalse(os.path.exists(server.STATE_PATH + ".bad"))
+
+    def test_saved_file_is_on_disk_before_it_replaces_the_old_one(self):
+        steps = []
+        real_sync, real_replace = os.fsync, os.replace
+        server.os.fsync = lambda fd: (steps.append("fsync"), real_sync(fd))
+        server.os.replace = lambda a, b: (steps.append("replace"), real_replace(a, b))
+        self.addCleanup(lambda: (setattr(server.os, "fsync", real_sync), setattr(server.os, "replace", real_replace)))
+        server.STATE["incidents"] = {}
+        server.save_state()
+        self.assertEqual(steps, ["fsync", "replace"])
+        server.STATE.clear()
+        server.load_state()
+        self.assertEqual(server.STATE, {"incidents": {}})
+
+
 class PhoneSwitch(unittest.TestCase):
     def setUp(self):
         self.sent = []

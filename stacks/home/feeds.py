@@ -78,7 +78,7 @@ def parse(data, source, topic, lang):
     out = []
     if root.tag == ATOM + "feed":
         for e in root.findall(ATOM + "entry"):
-            link = next((l.get("href") for l in e.findall(ATOM + "link") if l.get("rel", "alternate") == "alternate"), "")
+            link = next((l.get("href") for l in e.findall(ATOM + "link") if l.get("href") and l.get("rel", "alternate") == "alternate"), "")
             out.append((_text(e, ATOM + "title"), _text(e, ATOM + "summary", ATOM + "content"), link,
                         _text(e, ATOM + "published", ATOM + "updated")))
     elif root.find("channel") is not None:
