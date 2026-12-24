@@ -19,6 +19,7 @@ import json
 import os
 import re
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -1019,7 +1020,7 @@ class Handler(SimpleHTTPRequestHandler):
                 data = {**data, "items": DEMO_MANY + data["items"], "urgent": None}
             services = STORE.get()["services"]
             data["items"] = [{**i, "restart": attention.restartable(i, services)} for i in data["items"]]
-            return self.json({**data, "updates": len(updates_view()["items"])})
+            return self.json({**data, "updates": len({u["stack"] or u["name"] for u in updates_view()["items"]})})
         if path == "/api/backups":
             return self.json({"items": backups.view(backups.read(BACKUP_MARKS), time.time())})
         if path == "/api/updates":
@@ -1475,10 +1476,17 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """A page closed while loading is not an error worth a traceback in the log."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def make_server(port):
     os.makedirs(DATA, exist_ok=True)
     news_db.init(NEWS_DB)
-    return ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    return Server(("0.0.0.0", port), Handler)
 
 
 if __name__ == "__main__":

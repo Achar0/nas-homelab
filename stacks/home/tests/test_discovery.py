@@ -180,6 +180,12 @@ class Scan(unittest.TestCase):
         self.assertIn("proxy", cfg["known_containers"])
         self.assertEqual(len(cfg["services"]), before)
 
+    def test_containers_without_a_page_are_not_offered(self):
+        cfg = scanned()
+        cfg["services"].append({**cfg["services"][0], "id": "c-caddy", "container": "caddy", "state": "new"})   # offered by an older version
+        discovery.apply(cfg, [{"Names": ["/caddy"], "State": "running"}, {"Names": ["/iphone-backup"], "State": "running"}])
+        self.assertFalse([s for s in cfg["services"] if s["container"] in ("caddy", "iphone-backup")])
+
     def test_unnamed_container_skipped(self):
         cfg = scanned()
         self.assertFalse(discovery.apply(cfg, [{"Names": [], "State": "running"}]))

@@ -9,6 +9,7 @@ Nothing else of Prometheus (e.g. its admin API) is reachable through here.
 import hashlib
 import os
 import shutil
+import sys
 import urllib.error
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -138,8 +139,15 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """A page closed while loading is not an error worth a traceback in the log."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def make_server(port):
-    return ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    return Server(("0.0.0.0", port), Handler)
 
 
 if __name__ == "__main__":

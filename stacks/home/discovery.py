@@ -8,6 +8,7 @@ import re
 
 import settings
 
+NO_PAGE = {"caddy", "iphone-backup", "tailscale", "dockerproxy", "paperless-broker", "paperless-exporter"}   # nothing to open: never offered
 _LOOPBACK = ("127.0.0.1", "::1")
 _NAME_PORT = re.compile(r"-(\d{2,5})$")
 _RECREATING = re.compile(r"[0-9a-f]{12}_")   # Compose renames the old container like this for a few seconds
@@ -69,7 +70,8 @@ def _passing(name):
 def _drop_leftovers(cfg, names):
     """Forget rows once made from such a name, and new ones whose container no longer exists (a one-off
     `docker run`). True if there were any. Rows the owner settled stay."""
-    gone = {s["container"] for s in cfg["services"] if s["container"] and s["state"] == "new" and s["container"] not in names}
+    gone = {s["container"] for s in cfg["services"]
+            if s["container"] and s["state"] == "new" and (s["container"] not in names or s["container"] in NO_PAGE)}
     rows = [s for s in cfg["services"] if s["container"] not in gone
             and not (_passing(s["container"]) and s["state"] != "known")]
     known = [n for n in cfg["known_containers"] or [] if n not in gone and not _passing(n)]
@@ -95,7 +97,7 @@ def apply(cfg, containers):
             cfg["known_containers"].append(name)
             # Without a network it can't have a page (the docker proxy): known, but no row
             offline = (c.get("HostConfig") or {}).get("NetworkMode") == "none"
-            if not offline and not any(s["container"] == name for s in cfg["services"]):
+            if not offline and name not in NO_PAGE and not any(s["container"] == name for s in cfg["services"]):
                 cfg["services"].append(_new_row(name, c))
             changed = True
     for s in cfg["services"]:

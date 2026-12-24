@@ -98,7 +98,7 @@ function drawAttention() {
   el.classList.toggle("single", items.length === 1);
   const quiet = quietLine(shown), updates = updatesLine(shown?.updates);
   const html = items.length ? items.map(attCard).join("")
-    : `<p class="quiet"><span class="dot${quiet.ok ? "" : " unsure"}"></span>${esc(quiet.text)}${updates ? ` · <a href="/admin/settings#apps">${updates}</a>` : ""}</p>`;
+    : `<p class="quiet"><span class="dot${quiet.ok ? "" : " unsure"}"></span>${esc(quiet.text)}${updates ? ` · <a href="/admin/settings#updates">${updates}</a>` : ""}</p>`;
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }   // same content: leave focus and screen readers alone
 }
 

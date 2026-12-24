@@ -557,7 +557,8 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
   - Night icons in the weather. Turning a page of news keeps the story you were reading.
 - **Mission Control** (#12): long ranges show the peaks instead of losing them between two points, a line says who uses the most processor and memory, a source that can't be read says so, and the page's libraries are checked against their published checksums.
 - **Docker proxy** (#12): own rules and a private socket file instead of an open local port.
-- **Uptime Kuma:** AdGuard's monitor now asks a real DNS question instead of opening its page. New monitors for Netwatch, AutoBangumi and Speedtest; three tries before saying something is down.
+- **Uptime Kuma:** AdGuard's monitor now asks a real DNS question instead of opening its page. New monitors for Netwatch, AutoBangumi and Speedtest. Every monitor tries three times before saying something is down: restarting Home used to report Mission Control as down.
+- **qBittorrent:** its protection against commands sent by other websites is on.
 - **Home, news:** back to two large stories at a time. Six small ones on two rows were too busy.
 - **Home, small fixes** (part of #11):
   - A paused download says "Paused" instead of showing a time left that never moves.
