@@ -107,7 +107,7 @@ h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
 .deck { flex: 1; min-height: 0; overflow: hidden; border-radius: var(--radius); touch-action: pan-y; }
 .deck.no-news::before { content: attr(data-empty); height: 100%; display: grid; place-items: center; color: var(--text-2); background: var(--card); border-radius: var(--radius); }
 .track { display: flex; gap: 1rem; height: 100%; transition: transform 280ms var(--ease-out); will-change: transform; }
-.page { flex: 0 0 100%; min-width: 0; display: grid; gap: 1rem; grid-template: repeat(var(--rows, 1), minmax(0, 1fr)) / repeat(var(--cols, 1), minmax(0, 1fr)); }
+.page { flex: 0 0 100%; min-width: 0; display: grid; gap: 1rem; grid-template: minmax(0, 1fr) / repeat(var(--cols, 1), minmax(0, 1fr)); }
 .story {
   position: relative;
   transition: background-color 160ms ease;
@@ -117,8 +117,8 @@ h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
   container-type: size;   /* text scales with the card, so tall screens don't show empty cards */
 }
 .story .tag { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tc, var(--accent)); }
-.story h3 { margin: 0; font-size: clamp(1.1rem, min(8cqh, 5cqw), 1.9rem); line-height: 1.2; letter-spacing: -0.015em; font-weight: 650; text-wrap: pretty; padding-bottom: 0.1em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; flex: none; }
-.story p { color: var(--text-2); line-height: 1.5; font-size: clamp(0.9375rem, min(5cqh, 3.4cqw), 1.25rem); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 9; }
+.story h3 { margin: 0; font-size: clamp(1.15rem, min(6.5cqh, 4.2cqw), 2.4rem); line-height: 1.18; letter-spacing: -0.02em; font-weight: 650; text-wrap: pretty; padding-bottom: 0.1em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; flex: none; }
+.story p { color: var(--text-2); line-height: 1.5; font-size: clamp(0.95rem, min(3.6cqh, 2.6cqw), 1.35rem); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 9; }
 /* whole lines only: as many as the card has room for under a three-line headline */
 @container (height < 22rem) { .story p { -webkit-line-clamp: 5; } }
 @container (height < 15.5rem) { .story p { -webkit-line-clamp: 4; } }

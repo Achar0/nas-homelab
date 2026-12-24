@@ -279,7 +279,7 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 - **Alerts:** one card each, in priority order: urgent, urgent but seen (stays red while the problem lasts), warning, solved. With nothing to report it is one line, "Everything is working"; if a source can't be read, the line names it instead of claiming all is well.
   - A card says what happened, what to do, and has one button to the app where it is fixed: Dockge for our own apps, UGOS for disks, space and the apps installed from UGOS.
   - **Hide** takes it away, with 6 seconds to undo. Hidden alerts are stored on the NAS, so they are hidden on every device.
-- **News:** pages of six cards (fewer on smaller screens, one on phones). The arrows, the ← → keys or a swipe turn the page; Alt/Ctrl/Shift+arrows are left to the browser.
+- **News:** two large cards at a time (one on phones). The arrows, the ← → keys or a swipe turn the page; Alt/Ctrl/Shift+arrows are left to the browser.
   - Filter: All / Tech / Markets / Discoveries / **Opened** (stories you opened, last 30 days).
   - The whole card opens the story. It shows the feed's own summary.
 - **New episodes:** finished in the last 48 h, plus anything downloading (progress, time left, *stuck*), read from qBittorrent.
@@ -527,6 +527,7 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 
 **2026-12-24**
 
+- **Home, news:** back to two large stories at a time. Six small ones on two rows were too busy.
 - **Home, small fixes** (part of #11):
   - A paused download says "Paused" instead of showing a time left that never moves.
   - An alert whose app stopped answering disappears after 7 days instead of staying forever. Disk and RAID alerts are kept.
