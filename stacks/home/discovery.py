@@ -8,6 +8,7 @@ import re
 
 import settings
 
+NO_PAGE = {"caddy", "iphone-backup", "tailscale", "dockerproxy", "paperless-broker", "paperless-exporter"}   # nothing to open: never offered
 _LOOPBACK = ("127.0.0.1", "::1")
 _NAME_PORT = re.compile(r"-(\d{2,5})$")
 _RECREATING = re.compile(r"[0-9a-f]{12}_")   # Compose renames the old container like this for a few seconds
@@ -44,6 +45,24 @@ def _names(containers):
     return {c["Names"][0].lstrip("/"): c.get("State") == "running" for c in containers if c.get("Names")}
 
 
+# Just stopped: it may be an update in progress. "Created" was never started: nobody misses it
+_STOPPED = re.compile(r"^(?:Exited|Dead).* (?:[2-9]|\d\d) minutes ago$|^(?:Exited|Dead).*(?:hour|day|week|month|year)s? ago$")
+
+
+def not_working(containers, ignored=()):
+    """[(container name, "stopped" or "unhealthy")] for the ones that should be running."""
+    out = []
+    for c in containers:
+        name, status = (c.get("Names") or [""])[0].lstrip("/"), c.get("Status") or ""
+        if not name or name in ignored or _passing(name):
+            continue
+        if _STOPPED.match(status):
+            out.append((name, "stopped"))
+        elif "(unhealthy)" in status:
+            out.append((name, "unhealthy"))
+    return out
+
+
 def _passing(name):
     return bool(_RECREATING.match(name or ""))
 
@@ -51,7 +70,8 @@ def _passing(name):
 def _drop_leftovers(cfg, names):
     """Forget rows once made from such a name, and new ones whose container no longer exists (a one-off
     `docker run`). True if there were any. Rows the owner settled stay."""
-    gone = {s["container"] for s in cfg["services"] if s["container"] and s["state"] == "new" and s["container"] not in names}
+    gone = {s["container"] for s in cfg["services"]
+            if s["container"] and s["state"] == "new" and (s["container"] not in names or s["container"] in NO_PAGE)}
     rows = [s for s in cfg["services"] if s["container"] not in gone
             and not (_passing(s["container"]) and s["state"] != "known")]
     known = [n for n in cfg["known_containers"] or [] if n not in gone and not _passing(n)]
@@ -75,7 +95,9 @@ def apply(cfg, containers):
         name = c["Names"][0].lstrip("/") if c.get("Names") else None
         if name and name not in cfg["known_containers"]:
             cfg["known_containers"].append(name)
-            if not any(s["container"] == name for s in cfg["services"]):
+            # Without a network it can't have a page (the docker proxy): known, but no row
+            offline = (c.get("HostConfig") or {}).get("NetworkMode") == "none"
+            if not offline and name not in NO_PAGE and not any(s["container"] == name for s in cfg["services"]):
                 cfg["services"].append(_new_row(name, c))
             changed = True
     for s in cfg["services"]:

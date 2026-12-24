@@ -389,6 +389,116 @@ class GuestRoutes(Base):
         self.assertEqual(self.call("/api/public/tv?demo=nope")[0], 200)
 
 
+class OneLogin(Base):
+    """/api/internal/check: what Caddy asks before letting anyone into another app."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        os.environ["NAS_TS_NAME"] = TS
+
+    @classmethod
+    def tearDownClass(cls):
+        os.environ.pop("NAS_TS_NAME", None)
+        super().tearDownClass()
+
+    def ask(self, uri="/", cookie=None, method="GET", accept="text/html,*/*", **more):
+        return self.call("/api/internal/check", cookie=cookie, headers={
+            "X-Forwarded-Proto": "https", "X-Forwarded-For": "100.64.0.9", "Host": f"{TS}:8883",
+            "X-Forwarded-Method": method, "X-Forwarded-Uri": uri, "Accept": accept, **more})
+
+    def test_the_owner_goes_through(self):
+        status, _, body = self.ask(cookie=self.cookie())
+        self.assertEqual((status, body), (204, b""))
+
+    def test_a_page_leads_to_the_login_and_back(self):
+        status, headers, _ = self.ask("/torrents?a=1&b=2")
+        self.assertEqual(status, 302)
+        login = urllib.parse.urlsplit(headers["Location"])
+        self.assertEqual(login.netloc, f"{TS}:3443")
+        there = urllib.parse.parse_qs(login.query)["next"][0]
+        self.assertEqual(there, f"https://{TS}:8883/torrents?a=1&b=2")
+        self.assertEqual(json.loads(self.login(next_url=there)[2])["next"], there)
+
+    def test_data_changes_and_sockets_are_just_refused(self):
+        self.assertEqual(self.ask(accept="application/json")[0], 401)
+        self.assertEqual(self.ask(method="POST")[0], 401)
+        self.assertEqual(self.ask(cookie=self.cookie(expires=time.time() - 1), accept="*/*")[0], 401)
+
+    def test_a_page_of_another_app_cannot_use_the_session(self):
+        for origin in (f"https://{TS}:7893", "https://evil.example", "null"):
+            self.assertEqual(self.ask(cookie=self.cookie(), method="POST", Origin=origin)[0], 403, origin)
+        self.assertEqual(self.ask(cookie=self.cookie(), method="POST", Origin=f"https://{TS}:8883")[0], 204)
+
+    def test_only_caddy_can_ask(self):
+        self.assertEqual(self.call("/api/internal/check", cookie=self.cookie())[0], 404)
+
+
+class AppRestart(Base):
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        self.addCleanup(setattr, server.docker, "restart", server.docker.restart)
+        server.docker.restart = self.asked.append
+
+    def post(self, sid, **kw):
+        return self.call(f"/api/apps/{sid}/restart", "POST", **{"cookie": self.cookie(), "body": "{}", **kw})
+
+    def test_restarts_the_container_of_that_app(self):
+        self.assertEqual(self.post("adguard")[0], 200)
+        self.assertEqual(self.asked, ["adguardhome-8080"])
+
+    def test_needs_the_login_json_and_our_own_page(self):
+        self.assertEqual(self.post("adguard", cookie=None)[0], 401)
+        self.assertEqual(self.post("adguard", body=None)[0], 415)
+        self.assertEqual(self.post("adguard", headers={"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.asked, [])
+
+    def test_not_home_itself_nor_what_has_no_container(self):
+        for sid in ("home", "ugos", "nothing", "dockerproxy"):
+            self.assertEqual(self.post(sid)[0], 404, sid)
+        self.assertEqual(self.asked, [])
+
+    def test_docker_refusing_is_said_plainly(self):
+        def refuse(name):
+            raise OSError("Docker answered 500")
+        server.docker.restart = refuse
+        status, _, body = self.post("adguard")
+        self.assertEqual((status, json.loads(body)["error"]), (502, "AdGuard couldn't be restarted. Try from Dockge."))
+
+
+class BackupsAndUpdates(Base):
+    def setUp(self):
+        super().setUp()
+        for key in ("updates", "inputs", "attention"):
+            self.addCleanup(server.LATEST.__setitem__, key, server.LATEST[key])
+        self.addCleanup(server.BACKUP_MARKS.update, dict(server.BACKUP_MARKS))
+
+    def test_need_the_login(self):
+        for path in ("/api/backups", "/api/updates"):
+            self.assertEqual(self.call(path)[0], 401)
+
+    def test_backups(self):
+        fd, path = tempfile.mkstemp()
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        server.BACKUP_MARKS["pc"] = path
+        rows = json.loads(self.call("/api/backups", cookie=self.cookie())[2])["items"]
+        self.assertEqual([(r["name"], r["late"]) for r in rows], [("PC", False)])
+
+    def test_an_app_updated_since_the_check_leaves_the_list(self):
+        item = {"container": "adguardhome-8080", "stack": "adguard", "image": "sha256:old", "current": "", "latest": ""}
+        server.LATEST["updates"] = {"items": [item, {**item, "container": "caddy", "stack": "caddy", "current": "2.11.7", "latest": "2.11.9"}], "checked": 5}
+        server.LATEST["attention"] = {"items": [], "urgent": None, "sources_down": []}
+        server.LATEST["inputs"] = None
+        self.assertEqual(json.loads(self.call("/api/attention", cookie=self.cookie())[2])["updates"], 2)
+        server.LATEST["inputs"] = {"containers": [{"Names": ["/adguardhome-8080"], "ImageID": "sha256:new"}, {"Names": ["/caddy"], "ImageID": "sha256:old"}]}
+        got = json.loads(self.call("/api/updates", cookie=self.cookie())[2])
+        self.assertEqual(got, {"checked": 5, "items": [{"name": "caddy", "stack": "caddy", "current": "2.11.7", "latest": "2.11.9"}]})
+        server.LATEST["inputs"] = {"containers": ["nonsense"]}
+        self.assertEqual(self.call("/api/attention", cookie=self.cookie())[0], 200)
+
+
 class AdminRoutes(Base):
     IPTV_LIST = "#EXTM3U\n#EXTINF:-1,A\nhttp://a.example/1\n"
 
@@ -687,7 +797,7 @@ class Desk(Base):
         self.assertEqual(self.battery({"level": 80, "charging": True}), 204)
         self.assertEqual(self.notes, [])
         server.local_now = lambda: server.datetime(2026, 12, 19, 6, 0)
-        empty = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "ab_missing": None, "containers": None}
+        empty = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "stuck": None, "containers": None}
         real_scan = server.scan_containers
         server.scan_containers = lambda c: None
         self.addCleanup(setattr, server, "scan_containers", real_scan)

@@ -22,27 +22,36 @@ const PAGES = [
   { name: "Settings: Account", about: "Password, passkeys, log out", words: "logout esci impostazioni", href: "/admin/settings#account" },
 ];
 
-export function mountQuick({ apps, blocked }) {
+// Not from here: Home couldn't answer, and UGOS is the NAS itself
+const NO_RESTART = ["home", "ugos"];
+
+// restart(id, message): restarts an app and says so
+export function mountQuick({ apps, blocked, restart }) {
   const dialog = $("quick"), input = $("q-text"), list = $("q-list");
-  let items = [], documents = null, active = 0;
+  let items = [], restarts = [], documents = null, active = 0;
+  let sure = null;   // the app whose Restart was picked once: the second time does it
 
   function setApps(all) {
     items = [...all.map((a) => {
       const link = pageLink(location, a.port, a.scheme);
       return { ...a, words: WORDS[a.id], href: link.href, beside: !link.same };
     }), ...PAGES];
+    restarts = all.filter((a) => !NO_RESTART.includes(a.id)).map((a) => (
+      { name: `Restart ${a.name}`, about: "Off and on again, takes a few seconds", words: "riavvia", app: a.id, title: a.name }));
     documents = items.find((x) => x.id === "paperless")?.href ?? null;
     if (dialog.open) draw();
   }
 
   function draw() {
     const text = input.value.trim();
-    const rows = findActions(text, items);
+    const rows = findActions(text, text ? [...items, ...restarts] : items);
     if (text && documents) {
       rows.push({ name: `Search your documents for “${text}”`, about: "Paperless", href: `${documents}/documents?query=${encodeURIComponent(text)}`, beside: true });
     }
     active = 0;
-    list.innerHTML = rows.map((r, i) => `<a class="q-row" id="q-${i}" role="option" tabindex="-1" aria-selected="${i === 0}" href="${esc(r.href)}"${r.beside ? ' target="_blank" rel="noopener"' : ""}>
+    sure = null;
+    list.innerHTML = rows.map((r, i) => `<a class="q-row" id="q-${i}" role="option" tabindex="-1" aria-selected="${i === 0}"
+      ${r.app ? `data-app="${esc(r.app)}" data-name="${esc(r.title)}"` : `href="${esc(r.href)}"`}${r.beside ? ' target="_blank" rel="noopener"' : ""}>
       <b>${esc(r.name)}</b><span>${esc(r.about || "")}</span></a>`).join("") || `<p class="q-none">Nothing with that name</p>`;
     list.scrollTop = 0;
     select(0);
@@ -72,7 +81,19 @@ export function mountQuick({ apps, blocked }) {
     if (e.key === "ArrowUp") { select(active - 1); e.preventDefault(); }
     if (e.key === "Enter") { list.querySelectorAll(".q-row")[active]?.click(); e.preventDefault(); }
   });
-  list.addEventListener("click", (e) => { if (e.target.closest("a")) dialog.close(); });
+  list.addEventListener("click", (e) => {
+    const row = e.target.closest("a");
+    if (!row) return;
+    const { app, name } = row.dataset;
+    if (app && sure !== app) {
+      sure = app;
+      row.querySelector("b").textContent = `Restart ${name} now?`;
+      row.querySelector("span").textContent = "Press again to do it";
+      return;
+    }
+    dialog.close();
+    if (app) restart(app, `${name} restarted.`);
+  });
   $("find").addEventListener("click", open);
   $("q-close").addEventListener("click", () => dialog.close());
   document.addEventListener("keydown", (e) => {

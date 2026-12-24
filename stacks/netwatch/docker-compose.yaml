@@ -4,6 +4,8 @@ services:
     image: netwatch:local
     container_name: netwatch-8790
     restart: unless-stopped
+    mem_limit: 384m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host       # read the NAS's own connection table (/proc/net/tcp)
     env_file:
       - .env                 # NTFY_URL (private ntfy topic for phone alerts, not in git)

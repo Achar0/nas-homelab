@@ -36,7 +36,9 @@ DEFAULT_AUTH_FILE = "/admin-auth/auth.json"
 LOGIN_PORT = 3001
 NEXT_PORTS = (3001, 8800, 8790)
 HTTPS_LOGIN_PORT = 3443
-HTTPS_NEXT_PORTS = (3443, 8843, 8793)
+# Other apps behind the same login: Caddy asks Home before each request (see the Caddyfile)
+HTTPS_APP_PORTS = (8883, 8083, 7893, 8763, 3043, 5003, 61203, 5883)
+HTTPS_NEXT_PORTS = (3443, 8843, 8793) + HTTPS_APP_PORTS
 LOOPBACK = {"127.0.0.1", "::1"}
 DEFAULT_NEXT = "/admin/"
 SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}

@@ -13,6 +13,14 @@ export const RANGES = {
 // exactly one step, so each sample is read once (a 1Y chart would otherwise read everything 4x)
 export const rateWindow = (step) => `${step >= 600 ? step : Math.max(4 * step, 60)}s`;
 
+// At coarse steps (>= 10 min), wrap plain gauges so peaks aren't missed between samples
+export function forStep(query, step) {
+  if (step < 600 || !query.agg) return query.expr;
+  return query.sub
+    ? `${query.agg}_over_time((${query.expr})[${step}s:60s])`
+    : `${query.agg}_over_time(${query.expr}[${step}s])`;
+}
+
 // 1W/1M/1Y points change every 10 min to 6 h: no need to refetch them every minute
 export const autoRefresh = (range) => RANGES[range].step < 600;
 
@@ -88,10 +96,11 @@ export function summaryText(s, format, when, what = "") {
   return `${what ? `${esc(what)}: average` : "Average"} <b>${format(s.avg)}</b> · highest <b>${format(s.peak)}</b> at ${when}`;
 }
 
-// On HTTPS pages our own apps are linked on their HTTPS port (Home 3443, Mission Control 8843, Netwatch 8793).
+// On HTTPS pages every app is linked on its HTTPS port: Caddy serves them there behind Home's login.
 // same: Home and Mission Control are one place with two pages, so moving between them doesn't pile up tabs.
 // (Home's lib.js has the same function: the two pages are served separately.)
-const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793 };
+const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793, 8888: 8883, 8080: 8083, 7892: 7893, 8765: 8763, 3002: 3043,
+  5001: 5003, 61208: 61203, 5888: 5883, 9443: 9943 };
 export function pageLink(loc, port, scheme = "http") {
   const secure = loc.protocol === "https:" && HTTPS_PORTS[port];
   return { href: secure ? `https://${loc.hostname}:${secure}` : `${scheme}://${loc.hostname}:${port}`, same: port === 3001 || port === 8800 };
@@ -107,4 +116,39 @@ export function applyLayout(items, order) {
   }
   const named = new Set(order.map((o) => o.id));
   return out.concat(items.filter((x) => !named.has(x.id)));
+}
+
+// Indices of real values whose neighbours are both missing (otherwise invisible with points off)
+export function isolated(ys) {
+  const out = [];
+  for (let i = 0; i < ys.length; i++) {
+    if (ok(ys[i]) && !ok(ys[i - 1]) && !ok(ys[i + 1])) out.push(i);
+  }
+  return out;
+}
+
+const CONTAINER_NAMES = {
+  adguardhome: "AdGuard",
+  qbittorrent: "qBittorrent",
+  "uptime-kuma": "Uptime Kuma",
+  autobangumi: "AutoBangumi",
+  "speedtest-tracker": "Speedtest",
+  "iphone-backup": "iPhone backup",
+};
+
+function containerName(raw) {
+  const key = String(raw || "").replace(/(?:-\d+|-app-1)$/, "").replace(/^mc-/, "");
+  if (CONTAINER_NAMES[key]) return CONTAINER_NAMES[key];
+  return key ? key[0].toUpperCase() + key.slice(1) : "";
+}
+
+// Quiet line naming the top containers by current usage, sorted largest first
+export function topLine(results, format) {
+  if (!results?.length) return "";
+  const items = results
+    .map((r) => ({ name: containerName(r.metric?.name), v: Number(r.value?.[1]) }))
+    .filter((x) => x.name && ok(x.v))
+    .sort((a, b) => b.v - a.v);
+  if (!items.length) return "";
+  return `Using the most: ${items.map((x) => `${esc(x.name)} ${format(x.v)}`).join(" · ")}`;
 }

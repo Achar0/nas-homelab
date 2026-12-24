@@ -60,6 +60,7 @@
     <p id="t-detail"></p>
     <p class="t-note">A notification was sent to your phone.</p>
     <div class="t-actions">
+      <button class="t-open" id="t-restart" hidden></button>
       <a class="t-open" id="t-open" target="_blank" rel="noopener">Open</a>
       <button class="t-ack" id="t-ack">Got it</button>
     </div>
@@ -73,6 +74,12 @@
       <button class="q-close" id="q-close">Close</button>
     </div>
     <div class="quick-list" id="q-list" role="listbox" aria-label="Results"></div>
+  </dialog>
+
+  <!-- When each backup last worked -->
+  <dialog class="sheet" id="backups" closedby="any" aria-labelledby="b-title">
+    <header><h2 id="b-title">Backups</h2><button class="q-close" id="b-close">Close</button></header>
+    <div id="b-rows"></div>
   </dialog>
 
   <p class="toast" id="toast" role="status" aria-live="polite" hidden></p>

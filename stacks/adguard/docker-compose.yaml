@@ -3,6 +3,8 @@ services:
     image: adguard/adguardhome:latest
     container_name: adguardhome-8080
     restart: unless-stopped
+    mem_limit: 1g
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: bridge
     ports:
       - "192.168.1.14:53:53/tcp"   # LAN IP only, avoids the VM network's DNS on port 53

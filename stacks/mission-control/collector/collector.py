@@ -23,25 +23,51 @@ import sources
 E = os.environ.get
 PORT = int(E("PORT", "9101"))
 POLL_S = 15
-DOCKER = E("DOCKER_URL", "http://127.0.0.1:2375")
+DOCKER = E("DOCKER_URL", "http://127.0.0.1:2375")   # or the path of the read-only proxy's socket
 QBT = E("QBT_URL", "http://127.0.0.1:8888")
 ADGUARD = E("ADGUARD_URL", "http://127.0.0.1:8080")
 SPEEDTEST = E("SPEEDTEST_URL", "http://127.0.0.1:8765")
 TS_SOCKET = E("TAILSCALE_SOCKET", "/ts/tailscaled.sock")
 
 
-def get_json(url, headers=None, opener=None):
+def get_json(url, headers=None, opener=None, timeout=10):
     req = urllib.request.Request(url, headers=headers or {})
-    with (opener.open(req, timeout=10) if opener else urllib.request.urlopen(req, timeout=10)) as r:
+    with (opener.open(req, timeout=timeout) if opener else urllib.request.urlopen(req, timeout=timeout)) as r:
         return json.loads(r.read())
 
 
+class _UnixHTTP(http.client.HTTPConnection):
+    """HTTP over a Unix socket file (Tailscale, the Docker proxy)."""
+    def __init__(self, path):
+        super().__init__("localhost", timeout=10)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+def get_docker(path):
+    if not DOCKER.startswith("/"):
+        return get_json(DOCKER + path)
+    c = _UnixHTTP(DOCKER)
+    try:
+        c.request("GET", path)
+        r = c.getresponse()
+        if r.status != 200:
+            raise OSError(f"docker answered {r.status}")
+        return json.loads(r.read())
+    finally:
+        c.close()
+
+
 def fetch_docker():
-    containers = [c for c in get_json(DOCKER + "/containers/json") if c["State"] == "running"]
+    containers = [c for c in get_docker("/containers/json") if c["State"] == "running"]
 
     def one(c):  # stream=false waits ~1 s so precpu_stats is filled
         try:
-            return c["Id"], get_json(f"{DOCKER}/containers/{c['Id']}/stats?stream=false")
+            return c["Id"], get_docker(f"/containers/{c['Id']}/stats?stream=false")
         except OSError:  # removed/recreated between the list and this call: skip just this one
             return c["Id"], None
 
@@ -81,20 +107,17 @@ def fetch_adguard():
     return sources.parse_adguard(get_json(ADGUARD + "/control/stats", {"Authorization": "Basic " + auth}))
 
 
+_last_speed = []   # the last finished test: while the next one runs, "latest" has no numbers yet
+
+
 def fetch_speedtest():
     headers = {"Authorization": "Bearer " + E("SPEEDTEST_KEY", ""), "Accept": "application/json"}
-    return sources.parse_speedtest(get_json(SPEEDTEST + "/api/v1/results/latest", headers))
-
-
-class _UnixHTTP(http.client.HTTPConnection):
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(10)
-        self.sock.connect(TS_SOCKET)
+    _last_speed[:] = sources.parse_speedtest(get_json(SPEEDTEST + "/api/v1/results/latest", headers, timeout=25)) or _last_speed
+    return list(_last_speed)
 
 
 def fetch_tailscale():
-    c = _UnixHTTP("local-tailscaled.sock")
+    c = _UnixHTTP(TS_SOCKET)
     c.request("GET", "/localapi/v0/status", headers={"Host": "local-tailscaled.sock"})
     r = c.getresponse()
     if r.status != 200:
@@ -103,17 +126,19 @@ def fetch_tailscale():
 
 
 def collect_all(fetchers):
-    """Run every fetcher; a failing one only flips its mc_up to 0."""
-    out = []
-    for name, fetch in fetchers.items():
+    """Run every fetcher in parallel; a failing one only flips its mc_up to 0."""
+    def one(item):
+        name, fetch = item
         try:
-            out += fetch()
-            ok = 1
+            return [*fetch(), ("mc_up", {"source": name}, 1)]
         except Exception as e:  # noqa: BLE001 - any failure of one source must not stop the rest
             print(time.strftime("%H:%M:%S"), name, "failed:", e, flush=True)
-            ok = 0
-        out.append(("mc_up", {"source": name}, ok))
-    return out
+            return [("mc_up", {"source": name}, 0)]
+
+    if not fetchers:
+        return []
+    with ThreadPoolExecutor(len(fetchers)) as pool:
+        return [m for chunk in pool.map(one, fetchers.items()) for m in chunk]
 
 
 FETCHERS = {"docker": fetch_docker, "qbittorrent": Qbt(), "adguard": fetch_adguard,

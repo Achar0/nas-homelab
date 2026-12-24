@@ -173,6 +173,38 @@ class Scan(unittest.TestCase):
         self.assertIn("home-3001", cfg["known_containers"])
         self.assertTrue(row(cfg, "home-3001")["running"])
 
+    def test_a_container_without_network_gets_no_row(self):
+        cfg = scanned()
+        before = len(cfg["services"])
+        self.assertTrue(discovery.apply(cfg, [{"Names": ["/proxy"], "State": "running", "HostConfig": {"NetworkMode": "none"}}]))
+        self.assertIn("proxy", cfg["known_containers"])
+        self.assertEqual(len(cfg["services"]), before)
+
+    def test_containers_without_a_page_are_not_offered(self):
+        cfg = scanned()
+        cfg["services"].append({**cfg["services"][0], "id": "c-caddy", "container": "caddy", "state": "new"})   # offered by an older version
+        discovery.apply(cfg, [{"Names": ["/caddy"], "State": "running"}, {"Names": ["/iphone-backup"], "State": "running"}])
+        self.assertFalse([s for s in cfg["services"] if s["container"] in ("caddy", "iphone-backup")])
+
     def test_unnamed_container_skipped(self):
         cfg = scanned()
         self.assertFalse(discovery.apply(cfg, [{"Names": [], "State": "running"}]))
+
+
+class NotWorking(unittest.TestCase):
+    def seen(self, status, name="/thing", **k):
+        return discovery.not_working([{"Names": [name], "Status": status}], **k)
+
+    def test_what_stays_down_or_fails_its_own_check(self):
+        for status in ("Exited (0) 2 minutes ago", "Exited (137) 45 minutes ago", "Exited (1) About an hour ago", "Exited (0) 3 days ago", "Dead 2 weeks ago"):
+            self.assertEqual(self.seen(status), [("thing", "stopped")], status)
+        self.assertEqual(self.seen("Up 3 hours (unhealthy)"), [("thing", "unhealthy")])
+
+    def test_running_starting_or_just_stopped_is_fine(self):
+        for status in ("Exited (0) 9 seconds ago", "Exited (0) About a minute ago", "Created", "Up 3 hours", "Up 3 hours (healthy)", "Up 9 seconds (health: starting)", "", None):
+            self.assertEqual(self.seen(status), [], status)
+
+    def test_skips_ignored_nameless_and_half_replaced_ones(self):
+        self.assertEqual(self.seen("Exited (0) 5 minutes ago", ignored={"thing"}), [])
+        self.assertEqual(self.seen("Exited (0) 5 minutes ago", "/0123456789ab_thing"), [])
+        self.assertEqual(discovery.not_working([{"Names": [], "Status": "Exited (0) 5 minutes ago"}]), [])

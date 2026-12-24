@@ -29,7 +29,7 @@ class Proxy(unittest.TestCase):
 class Tick(unittest.TestCase):
     def test_save_failure_still_updates_and_pushes(self):
         sent = []
-        bad = {"netwatch": None, "kuma": None, "restarts": None, "ab_missing": None,
+        bad = {"netwatch": None, "kuma": None, "restarts": None, "stuck": None,
                "prom": {"md_active": 1, "md_required": 2}}
         orig_save, orig_push = server.save_state, server.send_push
         server.save_state = lambda: (_ for _ in ()).throw(OSError("disk full"))

@@ -86,10 +86,13 @@ h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
 .att footer { display: flex; align-items: center; gap: 0.5rem; margin-top: auto; padding-top: 0.3rem; }
 .att .act, .att .hide { font-size: 0.8125rem; font-weight: 600; min-height: 2rem; padding: 0 0.85rem; border-radius: 999px; display: inline-flex; align-items: center; text-decoration: none; transition: transform 160ms var(--ease-out), background-color 160ms ease; }
 .att .act { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
+.att .act.second { background: none; color: var(--text-2); padding-inline: 0.4rem; }
+.att .act:disabled { opacity: 0.6; cursor: default; }
 .att .hide { color: var(--text-2); margin-left: auto; margin-right: -0.5rem; font-weight: 500; }
 .att .act:active, .att .hide:active { transform: scale(0.97); }
 .dot.unsure { background: var(--warn); }
 .quiet { color: var(--text-2); font-size: 0.875rem; display: flex; align-items: center; gap: 0.5rem; }
+.quiet a { color: var(--accent); text-decoration: none; }
 .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--ok); flex: none; }
 
 /* ---------- News carousel ---------- */
@@ -150,10 +153,11 @@ h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
 .tile .k { display: block; font-size: 0.75rem; color: var(--text-2); }
 .tile .v { display: block; font-size: 1.35rem; font-weight: 600; letter-spacing: -0.01em; margin-top: 0.1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tile .s { display: block; font-size: 0.75rem; color: var(--text-2); margin-top: 0.05rem; }
+button.tile { text-align: left; width: 100%; }
 .tile { transition: transform 160ms var(--ease-out), background-color 160ms ease; }
 .tile:active { transform: scale(0.98); }
 @media (hover: hover) and (pointer: fine) {
-  a.tile:hover, a.ep:hover, .pill:hover, .story:hover { background: var(--tile); }
+  .tile:hover, a.ep:hover, .pill:hover, .story:hover { background: var(--tile); }
   .story:hover { background: color-mix(in srgb, var(--tile) 45%, var(--card)); }
   .att .act:hover { background: color-mix(in srgb, var(--text) 20%, transparent); }
   .att .hide:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
@@ -193,12 +197,13 @@ h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
 .takeover h2 { font-size: clamp(1.8rem, 3vw, 2.6rem); letter-spacing: -0.02em; }
 .takeover p { max-width: 38rem; line-height: 1.5; color: #ffd7d3; font-size: 1.05rem; }
 .t-note { font-size: 0.9rem !important; color: #ffb3ad !important; }
-.t-actions { display: flex; gap: 0.75rem; margin-top: 0.5rem; }
+.t-actions [hidden] { display: none; }
+.t-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; margin-top: 0.5rem; }
 .t-actions a, .t-actions button { padding: 0.7rem 1.4rem; border-radius: 999px; font-weight: 600; text-decoration: none; font-size: 1rem; }
 .t-actions a, .t-actions button { transition: transform 160ms var(--ease-out); }
 .t-actions a:active, .t-actions button:active { transform: scale(0.97); }
 .t-open { background: #fff; color: #000; }                        /* going to fix it is the main thing */
-.t-ack { background: rgba(255, 255, 255, 0.15); color: #fff; }
+.t-ack, .t-open.second { background: rgba(255, 255, 255, 0.15); color: #fff; }
 .t-actions a:focus-visible, .t-actions button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 @keyframes take-in { from { opacity: 0; transform: scale(1.03); } }
 @keyframes pulse { 70% { box-shadow: 0 0 0 1.4rem rgba(255, 69, 58, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 69, 58, 0); } }
@@ -223,6 +228,19 @@ h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
 .q-row[aria-selected="true"] span { color: rgb(255 255 255 / 0.85); }
 .q-none { color: var(--text-2); padding: 0.75rem; }
 @media (hover: hover) and (pointer: fine) { .q-row:not([aria-selected="true"]):hover { background: var(--tile); } .q-close:hover { background: var(--tile); color: var(--text); } }
+
+/* ---------- A small window with a few rows (Backups) ---------- */
+.sheet { margin: auto; width: min(26rem, calc(100vw - 2rem)); max-height: 80dvh; padding: 1.1rem 1.25rem 0.6rem; border: 0; border-radius: var(--radius); background: var(--card); color: var(--text); overflow-y: auto; box-shadow: 0 24px 80px rgb(0 0 0 / 0.55); }
+.sheet::backdrop { background: rgb(0 0 0 / 0.55); }
+.sheet header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.3rem; }
+.sheet header .q-close { margin-right: -0.6rem; }
+.b-row { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 1rem; padding: 0.7rem 0; }
+.b-row + .b-row { border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent); }
+.b-row b { font-weight: 500; }
+.b-row span { font-variant-numeric: tabular-nums; }
+.b-row small, .b-row p { grid-column: 1 / -1; color: var(--text-2); font-size: 0.8125rem; line-height: 1.4; }
+.b-row.late span { color: var(--warn); }
+.b-none { color: var(--text-2); padding: 0.7rem 0; }
 
 /* ---------- Short message at the bottom, sometimes with Undo ---------- */
 .toast { position: fixed; z-index: 60; left: 50%; bottom: max(6.5rem, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100vw - 2rem); display: flex; align-items: center; gap: 1rem;

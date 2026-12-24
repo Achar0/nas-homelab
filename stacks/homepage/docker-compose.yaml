@@ -13,15 +13,17 @@ services:
       - ./config:/app/config
     depends_on: [dockerproxy]
 
-  # Read-only window (used by Home and Mission Control) on Docker: only container list + stats, no start/stop/exec
+  # A narrow window on Docker for Home and Mission Control: read lists and stats, restart one container,
+  # nothing else (rules in docker-proxy.cfg). Reached through the socket file in ./run, never over the network.
   dockerproxy:
     image: ghcr.io/tecnativa/docker-socket-proxy:latest
-    container_name: dockerproxy-2375
+    container_name: dockerproxy
     restart: unless-stopped
-    environment:
-      CONTAINERS: 1
-      POST: 0
-    ports:
-      - "127.0.0.1:2375:2375"   # also used by Mission Control's collector (NAS-local only)
+    mem_limit: 128m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    network_mode: none
+    command: ["haproxy", "-f", "/etc/docker-proxy.cfg"]
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./docker-proxy.cfg:/etc/docker-proxy.cfg:ro
+      - ./run:/run/docker-proxy        # the folder, not the file: a new socket after a restart is seen too

@@ -14,7 +14,7 @@ HEALTHY_PROM = {"md_active": 2, "md_required": 2, "smart_status": {"sda": 1}, "d
 
 
 def inputs(**over):
-    base = {"netwatch": None, "kuma": {"AdGuard": 1}, "prom": dict(HEALTHY_PROM), "restarts": {}, "ab_missing": None}
+    base = {"netwatch": None, "kuma": {"AdGuard": 1}, "prom": dict(HEALTHY_PROM), "restarts": {}, "stuck": None}
     return {**base, **over}
 
 
@@ -58,6 +58,11 @@ class Status(unittest.TestCase):
         s = status(inputs(restarts={"mc-collector": 3}))
         self.assertEqual(s["title"], "Something isn't working right now")
         self.assertNotIn("collector", json.dumps(s))
+
+    def test_low_memory_is_not_called_slow_internet(self):
+        s = status(inputs(prom={**HEALTHY_PROM, "mem_free_pct": 4, "mem_top": ("qBittorrent", 3e9, "q")}))
+        self.assertEqual((s["state"], s["title"], s["detail"]), ("warn", "The NAS is very busy right now", ""))
+        self.assertNotEqual(guest.tv_status(s)["zh"], s["title"])
 
     def test_two_restarts_are_not_a_problem(self):
         self.assertEqual(status(inputs(restarts={"x": 2}))["state"], "ok")

@@ -10,6 +10,7 @@ while true; do
   sleep $((next - now))
   if python3 manage.py document_exporter ../export --no-progress-bar; then
     echo "$(date '+%F %T') export OK"
+    touch /backup-marks/documents
   else
     echo "$(date '+%F %T') export FAILED"
   fi

@@ -1,5 +1,5 @@
 // Home page: attention (+ urgent takeover), news carousel, new episodes, numbers from Mission Control, dock.
-import { esc, formatAgo, greeting, fmtTB, fmtMbps, applyLayout, pageLink, quietLine, NUMBER_NAMES } from "../lib.js";
+import { esc, formatAgo, greeting, fmtTB, fmtMbps, applyLayout, pageLink, quietLine, updatesLine, backupsLine, NUMBER_NAMES } from "../lib.js";
 import { mountNews } from "../news.js";
 import { mountQuick } from "./quick.js";
 
@@ -68,9 +68,17 @@ function renderHello() {
 // ---------- attention: one card per alert, highest priority first ----------
 // A card says what happened, what to do, and has one button that goes where you can do it.
 let ackedLocally = new Set();
+const restarting = new Set(); // ids of the apps being restarted from here
 let shown = null;             // the last answer from the NAS
 const hiding = new Map();     // id -> timer. Hidden here at once; the NAS is told when Undo runs out
 const LABEL = (it) => it.resolved ? "Solved" : it.level === "urgent" ? (it.acked ? "Urgent · seen" : "Urgent") : "Warning";
+
+// Restart comes first when it is what usually helps; the app that could help is the second choice
+function restartButton(it) {
+  if (!it.restart) return "";
+  return restarting.has(it.restart) ? `<button class="act" disabled>Restarting…</button>`
+    : `<button class="act restart" data-app="${esc(it.restart)}">Restart</button>`;
+}
 
 function attCard(it) {
   const app = it.resolved ? null : APPS[it.app];
@@ -79,7 +87,7 @@ function attCard(it) {
     <header><span class="lvl">${LABEL(it)}</span><span class="when">${esc(it.resolved ? "" : formatAgo(it.since))}</span></header>
     <b>${esc(it.title)}</b>
     <p>${it.resolved ? "Fine again. This note leaves by itself within a day." : esc(it.detail)}</p>
-    <footer>${app ? `<a class="act" ${linkAttrs(app.port, app.scheme)}>Open ${esc(app.name)}${pageLink(location, app.port).same ? "" : " ↗"}</a>` : ""}
+    <footer>${restartButton(it)}${app ? `<a class="${it.restart ? "act second" : "act"}" ${linkAttrs(app.port, app.scheme)}>Open ${esc(app.name)}${pageLink(location, app.port).same ? "" : " ↗"}</a>` : ""}
       <button class="hide" data-id="${esc(it.id)}" data-title="${esc(it.title)}" aria-label="Hide: ${esc(it.title)}">Hide</button></footer>
   </article>`;
 }
@@ -88,9 +96,9 @@ function drawAttention() {
   const items = (shown?.items || []).filter((i) => !hiding.has(i.id)).map((i) => (ackedLocally.has(i.id) ? { ...i, acked: true } : i));
   const el = $("attention");
   el.classList.toggle("single", items.length === 1);
-  const quiet = quietLine(shown);
+  const quiet = quietLine(shown), updates = updatesLine(shown?.updates);
   const html = items.length ? items.map(attCard).join("")
-    : `<p class="quiet"><span class="dot${quiet.ok ? "" : " unsure"}"></span>${esc(quiet.text)}</p>`;
+    : `<p class="quiet"><span class="dot${quiet.ok ? "" : " unsure"}"></span>${esc(quiet.text)}${updates ? ` · <a href="/admin/settings#updates">${updates}</a>` : ""}</p>`;
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }   // same content: leave focus and screen readers alone
 }
 
@@ -108,7 +116,20 @@ async function refreshAttention() {
 
 const tellHidden = (id, opts) => fetch(`/api/attention/${encodeURIComponent(id)}/dismiss`, { method: "POST", ...opts });
 
+async function restart(app, done = "Restarted. If that was it, this card turns green within a minute or two.") {
+  restarting.add(app);
+  drawAttention();
+  const r = await fetch(`/api/apps/${encodeURIComponent(app)}/restart`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+  restarting.delete(app);
+  if (r?.status === 401) return location.reload();
+  const said = r ? await r.json().catch(() => ({})) : {};
+  toast(r?.ok ? done : said.error || "Couldn't reach the NAS.");
+  return drawAttention();
+}
+
 $("attention").addEventListener("click", (e) => {
+  const again = e.target.closest("button.restart");
+  if (again) { restart(again.dataset.app); return; }
   const b = e.target.closest("button.hide");
   if (!b) return;
   const { id } = b.dataset;
@@ -137,8 +158,12 @@ function showTakeover(urgent) {
   const app = APPS[urgent.app];
   $("t-open").hidden = !app;
   if (app) { $("t-open").href = at(app.port, app.scheme); $("t-open").textContent = `Open ${app.name}`; }
+  $("t-open").classList.toggle("second", Boolean(urgent.restart));
+  $("t-restart").hidden = !urgent.restart;
+  $("t-restart").textContent = "Restart it";
+  $("t-restart").dataset.app = urgent.restart || "";
   t.hidden = false;
-  (app ? $("t-open") : $("t-ack")).focus();
+  (urgent.restart ? $("t-restart") : app ? $("t-open") : $("t-ack")).focus();
 }
 async function closeTakeover() {
   const id = takeoverId;
@@ -149,11 +174,12 @@ async function closeTakeover() {
   refreshAttention();   // it stays as a red card while the problem lasts
 }
 $("t-ack").addEventListener("click", closeTakeover);
+$("t-restart").addEventListener("click", () => { restart($("t-restart").dataset.app); closeTakeover(); });
 $("t-open").addEventListener("click", closeTakeover);   // going to fix it means you've seen it
 // keep focus inside the takeover while it's open
 document.addEventListener("keydown", (e) => {
   if ($("takeover").hidden || e.key !== "Tab") return;
-  const f = [...$("takeover").querySelectorAll("a:not([hidden]), button")];
+  const f = [...$("takeover").querySelectorAll("a:not([hidden]), button:not([hidden])")];
   const i = f.indexOf(document.activeElement);
   e.preventDefault();
   f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
@@ -165,7 +191,7 @@ const news = mountNews({
   topics: { all: "All", tech: "Tech", markets: "Markets", discoveries: "Discoveries", opened: "Opened" },
   // remember which stories you actually opened (kept on the NAS, see /api/news?topic=opened)
   onOpen: (id) => navigator.sendBeacon(`/api/news/${encodeURIComponent(id)}/open`),
-  keysBlocked: () => !$("takeover").hidden || $("quick").open,
+  keysBlocked: () => !$("takeover").hidden || $("quick").open || $("backups").open,
 });
 
 // ---------- arrivals ----------
@@ -178,7 +204,9 @@ async function refreshArrivals() {
   const dl = (data.downloading || []).map((d) => `<a class="ep ${d.stalled ? "stalled" : ""}" ${linkAttrs(8888)}><b>${label(d)}</b>
     <span>${d.paused ? "Paused" : d.stalled ? "Stuck, nobody is sending it" : d.eta ? `${Math.ceil(d.eta / 60)} min left` : "Downloading"} · ${Math.floor(d.progress * 100)}%</span>
     <div class="bar"><i style="width:${(d.progress * 100).toFixed(1)}%"></i></div></a>`);
-  $("eps").innerHTML = [...done, ...dl].join("") || `<div class="ep none">Nothing new in the last 2 days</div>`;
+  const old = Date.now() / 1000 - (data.updated || 0) > 600;   // the list is only as fresh as qBittorrent's last answer
+  const note = old ? `<div class="ep none">qBittorrent isn't answering${data.updated ? `, this is from ${esc(formatAgo(data.updated))}` : ""}</div>` : "";
+  $("eps").innerHTML = note + ([...done, ...dl].join("") || (old ? "" : `<div class="ep none">Nothing new in the last 2 days</div>`));
 }
 
 // ---------- rail: compact Mission Control ----------
@@ -209,9 +237,33 @@ function buildRail() {
     <span class="k">${NUMBER_NAMES[x.id]}</span><span class="v" id="r-${grp}${i}">—</span>${x.s ? `<span class="s">${x.s}</span>` : ""}</a>`;
   $("rail").innerHTML = `<h2>NAS</h2><div class="grid2">${RAIL.map((x, i) => tile(x, i, "a")).join("")}</div>` +
     SERVICES.map((x, i) => tile(x, i, "b")).join("") +   // Mission Control itself is in the dock
-    `<a class="tile" href="/admin/iptv.html"><span class="k">TV channels</span><span class="v" id="r-iptv">—</span><span class="s">work right now</span></a>`;
+    `<a class="tile" href="/admin/iptv.html"><span class="k">TV channels</span><span class="v" id="r-iptv">—</span><span class="s">work right now</span></a>` +
+    `<button class="tile" id="backups-tile" aria-haspopup="dialog"><span class="k">Backups</span><span class="v" id="r-backups">—</span><span class="s" id="r-backups-s">&nbsp;</span></button>`;
   refreshIptv();
+  refreshBackups();
 }
+
+// ---------- backups: a tile, and a window with the dates ----------
+let backupRows = [];
+const when = (t) => new Date(t * 1000).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+async function refreshBackups() {
+  const d = await getJSON("/api/backups").catch(() => null);
+  if (!d || !$("r-backups")) return;
+  backupRows = d.items;
+  const line = backupsLine(backupRows);
+  $("r-backups").textContent = line.value;
+  $("r-backups-s").textContent = line.text;
+}
+
+$("rail").addEventListener("click", (e) => {
+  if (!e.target.closest("#backups-tile")) return;
+  $("b-rows").innerHTML = backupRows.map((r) => `<div class="b-row${r.late ? " late" : ""}"><b>${esc(r.name)}</b><span>${esc(formatAgo(r.last))}</span>
+    <small>${esc(when(r.last))}</small>${r.late ? `<p>${esc(r.how)}</p>` : ""}</div>`).join("") || `<p class="b-none">No backup has finished yet.</p>`;
+  $("backups").showModal();
+});
+$("b-close").addEventListener("click", () => $("backups").close());
+$("backups").addEventListener("click", (e) => { if (e.target === $("backups")) $("backups").close(); });   // browsers without closedby
 
 async function refreshIptv() {
   const d = await getJSON("/api/iptv").catch(() => null);
@@ -256,7 +308,7 @@ async function applySettings() {
 }
 
 // ---------- open or search ----------
-const quick = mountQuick({ apps: DOCK, blocked: () => !$("takeover").hidden });
+const quick = mountQuick({ apps: DOCK, blocked: () => !$("takeover").hidden || $("backups").open, restart });
 
 // ---------- start ----------
 renderHello(); buildRail(); buildDock();
@@ -267,6 +319,7 @@ every(15000, refreshAttention);
 every(15000, refreshRail);
 every(60000, refreshArrivals);
 every(300000, refreshIptv);
+every(300000, refreshBackups);
 every(300000, () => news.refresh());
 every(30000, renderHello);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshAttention(); refreshRail(); } });

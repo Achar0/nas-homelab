@@ -1,11 +1,13 @@
 """Home: the NAS landing page (:3001).
 
-Serves static/ and a small API, and runs three background workers:
+Serves static/ and a small API, and runs background workers:
   feeds      every 15 min  -> /api/news
   attention  every 30 s    -> /api/attention (+ ntfy push for new urgent incidents)
   arrivals   every 60 s    -> /api/arrivals
+  updates    once a day    -> /api/updates
 State that must survive restarts (incidents, dismissals, acknowledgements) is in DATA/state.json.
-The only writes are POST /api/attention/<id>/{dismiss,ack}, which change that file and nothing else.
+The one thing it changes outside its own files: POST /api/apps/<id>/restart restarts that app.
+Caddy asks /api/internal/check before letting anyone into another app, so one login covers them all.
 
 / is the public guest page and /api/public/summary its data. The owner's page (static/admin/) and
 every API that isn't explicitly public need the admin login, see auth.py.
@@ -15,7 +17,9 @@ import http.client
 import http.cookiejar
 import json
 import os
+import re
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -26,15 +30,18 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import arrivals
 import attention
+import backups
 import desk
 import auth
 import discovery
+import docker
 import feeds
 import guest
 import iptv
 import news_db
 import passkeys
 import settings
+import updates
 import weather
 
 E = os.environ.get
@@ -49,10 +56,14 @@ PROM = E("PROM_URL", "http://127.0.0.1:9090")
 NETWATCH = E("NETWATCH_URL", "http://127.0.0.1:8790")
 ADGUARD = E("ADGUARD_URL", "http://127.0.0.1:8080")   # device names for the desk's LAN list (optional)
 ROUTER_DNS = E("ROUTER_DNS", "192.168.1.1")            # the router names its DHCP clients (reverse DNS)
-DOCKER = E("DOCKER_URL", "http://127.0.0.1:2375")
 QBT = E("QBT_URL", "http://127.0.0.1:8888")
 KUMA = E("KUMA_URL", "http://127.0.0.1:3002")
 NTFY_URL = E("NTFY_URL", "")
+MARKS = E("BACKUP_MARKS", "/backup-marks")   # see backups.py
+BACKUP_MARKS = {"iphone": E("IPHONE_MARK", "/iphone-last-success"), "pc": f"{MARKS}/pc",
+                "documents": f"{MARKS}/documents", "disks": f"{MARKS}/disks"}
+UPDATES_PATH = os.path.join(DATA, "updates.json")
+UPDATES_EVERY = 24 * 3600
 UA = {"User-Agent": "nas-home/1.0 (personal feed reader)"}
 
 ADMIN_STATIC = os.path.join(STATIC, "admin")
@@ -85,6 +96,7 @@ STORE = settings.Store(SETTINGS_PATH, os.path.join(HERE, "feeds.json"))
 STATE = {}
 LATEST = {"attention": {"items": [], "urgent": None, "sources_down": []}, "news": [], "news_errors": [],
           "news_updated": 0, "arrivals": {"arrived": [], "downloading": []}, "inputs": None, "inputs_at": 0, "weather": None,
+          "updates": {"items": [], "checked": 0},
           "iptv": {"lists": [], "playlist": "", "counts": None, "checked": 0, "checking": False}}
 
 
@@ -168,6 +180,27 @@ def prom_by(query, label):
     return {x["metric"].get(label, ""): float(x["value"][1]) for x in prom_vector(query)}
 
 
+_median = {"value": None, "at": 0}
+
+
+def speed_median(now, every=3600):
+    """The usual internet speed. A month of readings is a heavy question and the answer hardly moves: ask once an hour."""
+    if now - _median["at"] > every or _median["value"] is None:
+        _median.update(value=prom_one("quantile_over_time(0.5, mc_speedtest_download_bits_per_second[30d])"), at=now)
+    return _median["value"]
+
+
+def app_name(container):
+    """The name the owner knows a container by."""
+    return next((x["name"] for x in STORE.get()["services"] if x["container"] == container), container)
+
+
+def read_mem_top():
+    """(name, bytes, container) of the app using the most memory, or None."""
+    r = prom_vector("topk(1, mc_container_memory_bytes)")
+    return (app_name(r[0]["metric"]["name"]), float(r[0]["value"][1]), r[0]["metric"]["name"]) if r else None
+
+
 def read_prom():
     return {
         "md_active": prom_one('node_md_disks{device="md1",state="active"}'),
@@ -176,8 +209,11 @@ def read_prom():
         "drive_temp": prom_by('smartctl_device_temperature{temperature_type="current"}', "device"),
         "free_ratio": prom_one('node_filesystem_avail_bytes{mountpoint="/volume1"} / node_filesystem_size_bytes{mountpoint="/volume1"}'),
         "free_bytes": prom_one('node_filesystem_avail_bytes{mountpoint="/volume1"}'),
-        "speed_last": prom_one("mc_speedtest_download_bits_per_second"),
-        "speed_median": prom_one("quantile_over_time(0.5, mc_speedtest_download_bits_per_second[30d])"),
+        # kept for a day: a restart of the collector is not a change of speed
+        "speed_last": prom_one("last_over_time(mc_speedtest_download_bits_per_second[1d])"),
+        "speed_median": speed_median(time.time()),
+        "mem_free_pct": prom_one("100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes"),
+        "mem_top": read_mem_top(),
     }
 
 
@@ -290,22 +326,29 @@ def read_kuma():
 
 
 _restart_samples = {}   # container -> [(t, RestartCount)]
+_LONG_UP = re.compile(r"^Up (?:1[1-9]|[2-5]\d) minutes|^Up (?:About an hour|\d+ (?:hours|days|weeks|months|years))")
 
 
 def read_containers():
-    return json.loads(get(DOCKER + "/containers/json?all=1"))
+    return docker.containers()
 
 
 def read_restarts(now, containers):
+    """{container: restarts in the last 10 minutes}. Only asks Docker again about the ones that started recently."""
     if containers is None:
         raise OSError("docker proxy unavailable")
     out = {}
     for c in containers:
-        name = c["Names"][0].lstrip("/")
-        count = json.loads(get(f"{DOCKER}/containers/{c['Id']}/json")).get("RestartCount", 0)
-        hist = [s for s in _restart_samples.get(name, []) if now - s[0] <= 600] + [(now, count)]
-        _restart_samples[name] = hist
+        name, hist = c["Names"][0].lstrip("/"), _restart_samples.get(c["Id"], [])
+        if hist and _LONG_UP.match(c.get("Status", "")):
+            count = hist[-1][1]
+        else:
+            count = docker.container(c["Id"]).get("RestartCount", 0)
+        hist = [x for x in hist if now - x[0] <= 600] + [(now, count)]
+        _restart_samples[c["Id"]] = hist
         out[name] = count - hist[0][1]
+    for gone in _restart_samples.keys() - {c["Id"] for c in containers}:
+        del _restart_samples[gone]
     return out
 
 
@@ -360,11 +403,16 @@ DESK_NOTE = "Schermo della scrivania"
 
 # ---------- workers ----------
 def gather_inputs(now):
-    inputs, down = {"ab_missing": None, "containers": None}, []
+    inputs, down = {"containers": None, "broken": None, "stuck": None, "backups": backups.read(BACKUP_MARKS)}, []
+    if now - LATEST["arrivals"].get("updated", 0) < ARRIVALS_STALE:
+        inputs["stuck"] = LATEST["arrivals"]["downloading"]
     try:
         inputs["containers"] = read_containers()
     except Exception as e:  # noqa: BLE001 - same as the sources below
         log("containers unavailable:", e)
+    if inputs["containers"] is not None:
+        ignored = {s["container"] for s in STORE.get()["services"] if s["state"] == "ignored"}
+        inputs["broken"] = [{"container": c, "name": app_name(c), "why": why} for c, why in discovery.not_working(inputs["containers"], ignored)]
     for key, read in (("netwatch", lambda: json.loads(get(NETWATCH + "/api/state"))), ("kuma", read_kuma),
                       ("prom", read_prom), ("restarts", lambda: read_restarts(now, inputs["containers"]))):
         try:
@@ -419,8 +467,59 @@ def feeds_tick():
         log("feeds failed:", ", ".join(errors))
 
 
+ARRIVALS_STALE = 600   # seconds without an answer from qBittorrent
+
+
 def arrivals_tick():
-    LATEST["arrivals"] = arrivals.build(qbt.torrents(), time.time())
+    LATEST["arrivals"] = {**arrivals.build(qbt.torrents(), time.time()), "updated": time.time()}
+
+
+def update_rows(containers):
+    """What updates.check needs to know about each running container."""
+    rows = []
+    for c in containers:
+        name = c["Names"][0].lstrip("/")
+        if c.get("State") != "running":
+            continue
+        ref = c["Image"]
+        if ref.startswith("sha256:"):   # its tag has moved to a newer download: Docker shows the id, its settings the name
+            ref = docker.container(c["Id"])["Config"]["Image"]
+        rows.append({"container": name, "stack": (c.get("Labels") or {}).get("com.docker.compose.project", ""),
+                     "ref": ref, "image": c["ImageID"], "digests": docker.image(c["ImageID"]).get("RepoDigests") or []})
+    return rows
+
+
+def updates_tick():
+    """Once a day. Kept in a file, so restarting Home doesn't ask the registries again."""
+    if time.time() - LATEST["updates"]["checked"] < UPDATES_EVERY:
+        return
+    LATEST["updates"] = {"items": updates.check(update_rows(read_containers()), log=log), "checked": time.time()}
+    with open(UPDATES_PATH + ".part", "w") as f:
+        json.dump(LATEST["updates"], f)
+    os.replace(UPDATES_PATH + ".part", UPDATES_PATH)
+
+
+def load_updates():
+    try:
+        with open(UPDATES_PATH) as f:
+            saved = json.load(f)
+        LATEST["updates"] = {"items": list(saved["items"]), "checked": float(saved["checked"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass   # first start: asked for soon
+
+
+def updates_view():
+    """What is still to update: an app that runs another image than at the last check has been updated since."""
+    data = LATEST["updates"]
+    try:
+        now_running = {c["Names"][0].lstrip("/"): c["ImageID"] for c in LATEST["inputs"]["containers"]}
+    except (TypeError, KeyError, IndexError, AttributeError):
+        now_running = None   # Docker can't be read right now: show the last check as it was
+    items = [u for u in data["items"] if now_running is None or now_running.get(u["container"]) == u["image"]]
+    def called(u):   # Home's name for the app, or what the image is called (Prometheus, Caddy…)
+        name = app_name(u["container"])
+        return name if name != u["container"] else u.get("name") or name
+    return {"checked": data["checked"], "items": [{"name": called(u), **{k: u[k] for k in ("stack", "current", "latest")}} for u in items]}
 
 
 IPTV_SEED = [u for u in E("IPTV_LISTS", "").split(",") if u]   # only used once, to fill the managed lists
@@ -799,6 +898,40 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         return None
 
+    def check_visitor(self):
+        """Caddy's question before every request to another app (forward_auth): is this the owner?
+        204 lets it through. Otherwise Caddy hands our answer to the browser: the login page for a page,
+        a plain refusal for the rest. Also refuses what a page of another app sends (see from_another_site):
+        the app behind can't tell, because it only sees Caddy."""
+        if not auth.via_proxy(self):
+            return self.send_error(404)
+        if self.from_another_site():
+            return self.json({"error": "wrong origin"}, 403)
+        if self.logged_in():
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        host = (self.headers.get("Host") or "").rpartition(":")
+        is_page = (self.headers.get("X-Forwarded-Method") == "GET" and "text/html" in (self.headers.get("Accept") or ""))
+        if not is_page or not host[2].isdigit():
+            return self.json({"error": "login required"}, 401)
+        there = auth.https_url(host[2], self.headers.get("X-Forwarded-Uri") or "/")
+        return self.redirect(auth.https_url(auth.HTTPS_LOGIN_PORT, "/?login=1&next=" + urllib.parse.quote(there, safe="")))
+
+    def restart_app(self, sid):
+        if self.refuse_form():
+            return None
+        row = next((x for x in STORE.get()["services"] if x["id"] == sid), None)
+        if row is None or not row["container"] or sid == "home":   # Home couldn't answer while it restarts itself
+            return self.send_error(404)
+        log("restarting", row["container"], "as asked")
+        try:
+            docker.restart(row["container"])
+        except (OSError, ValueError) as e:
+            log("restart failed:", e)
+            return self.json({"error": f"{row['name']} couldn't be restarted. Try from Dockge."}, 502)
+        return self.json({"ok": True})
+
     def is_admin_file(self):
         """Judged on the resolved file, so /%61dmin/ or /x/../admin/ can't slip past."""
         resolved = self.translate_path(self.path)
@@ -857,6 +990,8 @@ class Handler(SimpleHTTPRequestHandler):
             items = [i for i in LATEST["news"] if topic == "all" or i["topic"] == topic]
             data = {"items": items, "updated": LATEST["news_updated"]}
             return self.json({**data, "errors": LATEST["news_errors"]} if self.logged_in() else data)
+        if path == "/api/internal/check":
+            return self.check_visitor()
         if path == "/api/internal/layout":
             if auth.internal(self):   # another service here, not a client behind the proxy
                 return self.json(layout_view())
@@ -883,7 +1018,13 @@ class Handler(SimpleHTTPRequestHandler):
                 data = {**data, "items": [DEMO] + data["items"], "urgent": DEMO}
             elif q.get("demo") == ["many"]:
                 data = {**data, "items": DEMO_MANY + data["items"], "urgent": None}
-            return self.json(data)
+            services = STORE.get()["services"]
+            data["items"] = [{**i, "restart": attention.restartable(i, services)} for i in data["items"]]
+            return self.json({**data, "updates": len({u["stack"] or u["name"] for u in updates_view()["items"]})})
+        if path == "/api/backups":
+            return self.json({"items": backups.view(backups.read(BACKUP_MARKS), time.time())})
+        if path == "/api/updates":
+            return self.json(updates_view())
         if path == "/api/news":   # stories whose link you opened, last 30 days, most recent first
             items = news_db.history(NEWS_DB, opened_only=True, since=time.time() - 30 * 86400)
             return self.json({"items": items, "updated": time.time(), "errors": []})
@@ -1305,6 +1446,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.logout_everywhere()
         if parts[:2] == ["api", "iptv"]:
             return self.iptv_post(parts[2:])
+        if len(parts) == 4 and parts[:2] == ["api", "apps"] and parts[3] == "restart":
+            return self.restart_app(urllib.parse.unquote(parts[2]))
         if parts[:2] == ["api", "settings"]:
             return self.settings_post([urllib.parse.unquote(x) for x in parts[2:]])
         if len(parts) == 4 and parts[:2] == ["api", "news"] and parts[3] == "open":
@@ -1333,17 +1476,25 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """A page closed while loading is not an error worth a traceback in the log."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def make_server(port):
     os.makedirs(DATA, exist_ok=True)
     news_db.init(NEWS_DB)
-    return ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    return Server(("0.0.0.0", port), Handler)
 
 
 if __name__ == "__main__":
     load_state()
     load_iptv()
+    load_updates()
     auth.startup_check(log)
-    for fn, every in ((attention_tick, 30), (arrivals_tick, 60), (weather_tick, 1800)):
+    for fn, every in ((attention_tick, 30), (arrivals_tick, 60), (weather_tick, 1800), (updates_tick, 3600)):
         threading.Thread(target=loop, args=(fn, every), daemon=True).start()
     threading.Thread(target=feeds_loop, daemon=True).start()
     IPTV_WAKE.set()   # first look right after starting

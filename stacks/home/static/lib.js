@@ -45,9 +45,11 @@ export function arrowAction(e) {
 export const fmtTB = (v) => (v === null || v === undefined ? "—" : v >= 1e12 ? `${(v / 1e12).toFixed(1)} TB` : `${Math.round(v / 1e9)} GB`);
 export const fmtMbps = (v) => (v === null || v === undefined ? "—" : `${Math.round(v / 1e6)} Mb/s`);
 
-// On HTTPS pages our own apps are linked on their HTTPS port (Home 3443, Mission Control 8843, Netwatch 8793).
+// On HTTPS pages every app is linked on its HTTPS port: Caddy serves them there behind Home's login (see the Caddyfile).
+// An app that isn't listed keeps its own address.
 // same: Home and Mission Control are one place with two pages, so moving between them doesn't pile up tabs.
-const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793 };
+const HTTPS_PORTS = { 3001: 3443, 8800: 8843, 8790: 8793, 8888: 8883, 8080: 8083, 7892: 7893, 8765: 8763, 3002: 3043,
+  5001: 5003, 61208: 61203, 5888: 5883, 9443: 9943 };
 export function pageLink(loc, port, scheme = "http") {
   const secure = loc.protocol === "https:" && HTTPS_PORTS[port];
   return { href: secure ? `https://${loc.hostname}:${secure}` : `${scheme}://${loc.hostname}:${port}`, same: port === 3001 || port === 8800 };
@@ -80,6 +82,25 @@ export function quietLine(data) {
   if (!down.length) return { ok: true, text: "Everything is working" };
   const names = down.length > 1 ? `${down.slice(0, -1).join(", ")} and ${down.at(-1)}` : down[0];
   return { ok: false, text: `No problems found, but ${names} can't be read right now` };
+}
+
+export const updatesLine = (n) => (n > 0 ? `${n} update${n === 1 ? "" : "s"} ready` : "");
+
+// "3 h", "2 days": the short form for a row of several
+export function shortAgo(t, now = Date.now() / 1000) {
+  const s = Math.max(0, now - t);
+  if (s < 3600) return "now";
+  if (s < 86400) return `${Math.floor(s / 3600)} h`;
+  const d = Math.floor(s / 86400);
+  return `${d} day${d === 1 ? "" : "s"}`;
+}
+
+// The Backups tile: one word that answers "am I covered?", then how old each copy is. The disk check isn't a copy.
+export function backupsLine(rows, now = Date.now() / 1000) {
+  const copies = rows.filter((r) => r.id !== "disks");
+  if (!rows.length) return { value: "—", text: "none yet" };
+  const late = rows.filter((r) => r.late).length;
+  return { value: late ? `${late} late` : "Up to date", text: copies.map((r) => `${r.name} ${shortAgo(r.last, now)}`).join(" · ") };
 }
 
 // TV channels: online = plays well, lag = arrives slower than it plays, offline = can't be played

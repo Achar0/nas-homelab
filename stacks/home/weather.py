@@ -6,8 +6,8 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 URL = ("https://api.open-meteo.com/v1/forecast?latitude=45.4642&longitude=9.19"
-       "&current=temperature_2m,apparent_temperature,weather_code"
-       "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,uv_index"
+       "&current=temperature_2m,apparent_temperature,weather_code,is_day"
+       "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,uv_index,is_day"
        "&timezone=Europe/Rome&forecast_days=3")
 
 RAIN_PROB = 50       # %
@@ -37,6 +37,7 @@ CODES = {
     85: ("🌨", "阵雪", "Snow showers", "Rovesci di neve"), 86: ("❄️", "强阵雪", "Heavy snow showers", "Forti rovesci di neve"),
     95: ("⛈", "雷雨", "Thunderstorm", "Temporale"), 96: ("⛈", "雷雨伴冰雹", "Thunderstorm, hail", "Temporale con grandine"), 99: ("⛈", "雷雨伴冰雹", "Thunderstorm, hail", "Temporale con grandine"),
 }
+NIGHT_ICONS = {"☀️": "🌙", "🌤": "🌙", "⛅": "☁️", "🌦": "🌧"}   # no sun after sunset
 UNKNOWN_CODE = ("🌡", "天气", "Weather", "Meteo")
 
 ICE = ("🚗", "路上小心，早点出门", "Leave early, drive carefully", "Esci prima, strade scivolose")
@@ -46,11 +47,17 @@ SUN = ("🕶", "戴墨镜，涂防晒", "Sunglasses and sunscreen", "Occhiali da
 NOTHING = {"icon": "✨", "zh": "天气不错，无需特别准备", "en": "Nice day, nothing special to bring", "it": "Bella giornata, niente di speciale"}
 
 
+def _icon(code, day=1):
+    icon = CODES.get(code, UNKNOWN_CODE)[0]
+    return icon if day else NIGHT_ICONS.get(icon, icon)
+
+
 def _hours(raw):
     h = raw["hourly"]
-    return [{"t": datetime.fromisoformat(t), "temp": temp, "rain": rain or 0, "code": code, "wind": wind or 0, "uv": uv or 0}
-            for t, temp, rain, code, wind, uv in zip(h["time"], h["temperature_2m"], h["precipitation_probability"],
-                                                      h["weather_code"], h["wind_speed_10m"], h["uv_index"])
+    is_day = h.get("is_day") or [1] * len(h["time"])
+    return [{"t": datetime.fromisoformat(t), "temp": temp, "rain": rain or 0, "code": code, "wind": wind or 0, "uv": uv or 0, "day": day}
+            for t, temp, rain, code, wind, uv, day in zip(h["time"], h["temperature_2m"], h["precipitation_probability"],
+                                                      h["weather_code"], h["wind_speed_10m"], h["uv_index"], is_day)
             if temp is not None]
 
 
@@ -79,10 +86,11 @@ def build(raw, now, fetched):
     """Open-Meteo's answer -> what the TV page shows. `now` is naive local time (Europe/Rome)."""
     hours = _hours(raw)
     cur = raw["current"]
-    icon, zh, en, it = CODES.get(cur["weather_code"], UNKNOWN_CODE)
+    _, zh, en, it = CODES.get(cur["weather_code"], UNKNOWN_CODE)
+    icon = _icon(cur["weather_code"], cur.get("is_day", 1))
     points = [h for h in hours if h["t"] > now and h["t"].hour % 3 == 0][:4]
     return {"now": {"temp": round(cur["temperature_2m"]), "feels": round(cur["apparent_temperature"]), "icon": icon, "zh": zh, "en": en, "it": it},
-            "hours": [{"label": f"{h['t'].hour:02d}", "temp": round(h["temp"]), "icon": CODES.get(h["code"], UNKNOWN_CODE)[0]} for h in points],
+            "hours": [{"label": f"{h['t'].hour:02d}", "temp": round(h["temp"]), "icon": _icon(h["code"], h["day"])} for h in points],
             "tip": _tip(_window(hours, now)), "fetched": fetched}
 
 
@@ -95,8 +103,7 @@ def details(raw, now):
     Day icon = the 12:00 weather; rain = the highest hourly chance of the day."""
     hours = _hours(raw)
     start = now.replace(minute=0, second=0, microsecond=0)
-    icon = lambda code: CODES.get(code, UNKNOWN_CODE)[0]  # noqa: E731
-    out_hours = [{"t": int(h["t"].replace(tzinfo=ROME).timestamp()), "icon": icon(h["code"]), "temp": round(h["temp"]),
+    out_hours = [{"t": int(h["t"].replace(tzinfo=ROME).timestamp()), "icon": _icon(h["code"], h["day"]), "temp": round(h["temp"]),
                   "rain": round(h["rain"])} for h in hours if h["t"] >= start][:DETAIL_HOURS]
     days = []
     for n in (1, 2):
@@ -105,7 +112,7 @@ def details(raw, now):
         if not day:
             continue
         noon = next((h for h in day if h["t"].hour == 12), day[0])
-        days.append({"date": date.isoformat(), "icon": icon(noon["code"]), "min": round(min(h["temp"] for h in day)),
+        days.append({"date": date.isoformat(), "icon": _icon(noon["code"]), "min": round(min(h["temp"] for h in day)),
                      "max": round(max(h["temp"] for h in day)), "rain": round(max(h["rain"] for h in day))})
     return {"hours": out_hours, "days": days}
 

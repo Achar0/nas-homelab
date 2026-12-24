@@ -4,6 +4,8 @@ services:
     container_name: tailscale
     hostname: nas
     restart: unless-stopped
+    mem_limit: 512m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host            # the NAS itself joins the tailnet
     cap_add: [NET_ADMIN, NET_RAW] # needed to create the tailscale0 interface
     devices:

@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import struct
+import sys
 import threading
 import time
 import urllib.request
@@ -401,6 +402,13 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """A page closed while loading is not an error worth a traceback in the log."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 if __name__ == "__main__":
     auth.startup_check(log)
     os.makedirs(DATA, exist_ok=True)
@@ -411,4 +419,4 @@ if __name__ == "__main__":
     ensure_vendor()
     threading.Thread(target=worker, daemon=True).start()
     log("netwatch on port", PORT)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    Server(("0.0.0.0", PORT), Handler).serve_forever()

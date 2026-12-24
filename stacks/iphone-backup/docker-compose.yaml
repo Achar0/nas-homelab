@@ -4,6 +4,8 @@ services:
     image: iphone-backup:local
     container_name: iphone-backup
     restart: unless-stopped
+    mem_limit: 768m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host        # mDNS discovery of the iPhone on the LAN
     env_file:
       - .env                  # BACKUP_PASSWORD, NTFY_URL, BACKUP_DIR (not in git)

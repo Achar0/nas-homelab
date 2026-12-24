@@ -26,6 +26,26 @@ def tip(now=MORNING, **over):
     return weather.build(raw(**over), now, 0)["tip"]
 
 
+class NightIcons(unittest.TestCase):
+    """is_day comes from Open-Meteo: 1 between sunrise and sunset."""
+
+    def at(self, code, day):
+        r = raw(current_code=code, code_at={i: code for i in range(72)})
+        r["current"]["is_day"] = day
+        r["hourly"]["is_day"] = [day] * 72
+        return weather.build(r, MORNING, 0), weather.details(r, MORNING)
+
+    def test_no_sun_after_sunset(self):
+        for code, by_day, by_night in ((0, "☀️", "🌙"), (1, "🌤", "🌙"), (2, "⛅", "☁️"), (80, "🌦", "🌧"), (3, "☁️", "☁️"), (71, "🌨", "🌨")):
+            for day, icon in ((1, by_day), (0, by_night)):
+                page, desk = self.at(code, day)
+                self.assertEqual((page["now"]["icon"], page["hours"][0]["icon"], desk["hours"][0]["icon"]), (icon,) * 3)
+                self.assertEqual(desk["days"][0]["icon"], by_day)   # a day keeps its midday icon
+
+    def test_an_answer_without_is_day_counts_as_day(self):
+        self.assertEqual(weather.build(raw(current_code=0), MORNING, 0)["now"]["icon"], "☀️")
+
+
 class Tip(unittest.TestCase):
     def test_nothing_special(self):
         self.assertEqual(tip()["zh"], "天气不错，无需特别准备")

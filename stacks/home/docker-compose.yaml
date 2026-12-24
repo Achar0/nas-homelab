@@ -6,6 +6,8 @@ services:
     image: home:local
     container_name: home-3001
     restart: unless-stopped
+    mem_limit: 512m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host
     env_file:
       - .env                        # QBT_USER/QBT_PASS, KUMA_API_KEY, NTFY_URL (not in git)
@@ -17,11 +19,15 @@ services:
       TZ: Europe/Rome
       PROM_URL: http://127.0.0.1:9090
       NETWATCH_URL: http://127.0.0.1:8790
-      DOCKER_URL: http://127.0.0.1:2375     # read-only docker proxy (homepage stack)
+      DOCKER_URL: /run/docker-proxy/docker.sock   # the narrow docker proxy (homepage stack)
       QBT_URL: http://127.0.0.1:8888
       KUMA_URL: http://127.0.0.1:3002
     volumes:
       - ./data:/data                 # state.json: incidents, dismissals, acknowledgements
       - ./static:/app/static:ro      # page files, editable without a rebuild
       - ./feeds.json:/app/feeds.json:ro
+      - ../homepage/run:/run/docker-proxy:ro
+      # When each backup last worked: only the times of these files are read (backups.py)
+      - ../backup-marks:/backup-marks:ro
+      - ../iphone-backup/data/last_success:/iphone-last-success:ro
       - ../admin-auth:/admin-auth    # admin login (not in git). The folder, so an atomic replace reaches the container

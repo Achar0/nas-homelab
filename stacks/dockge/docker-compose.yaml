@@ -3,9 +3,11 @@ services:
     image: louislam/dockge:1
     container_name: dockge-5001
     restart: unless-stopped
+    mem_limit: 384m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: bridge
     ports:
-      - "5001:5001"
+      - "127.0.0.1:5001:5001"   # it can do anything on the NAS: only through Caddy (:5003), encrypted and behind Home's login
     environment:
       DOCKGE_STACKS_DIR: /volume1/docker      # your existing stacks live here
     volumes:

@@ -13,8 +13,10 @@ export function mountNews({ getJSON, topics, onOpen, keysBlocked = () => false }
     if (saved in topics) topic = saved;
   } catch { /* private mode */ }
 
+  let ids = [], shownAt = 0;   // the first story on screen
   const carousel = mountCarousel($("deck"), $("track"), {
     onMove({ first, last, count, page, pages }) {
+      shownAt = first;
       $("count").textContent = !count ? "" : last > first + 1 ? `${first + 1}–${last} of ${count}` : `${first + 1} of ${count}`;
       $("prev").disabled = page <= 0;
       $("next").disabled = page >= pages - 1;
@@ -39,10 +41,13 @@ export function mountNews({ getJSON, topics, onOpen, keysBlocked = () => false }
   async function refresh(first = null) {
     let data;
     try { data = await getJSON(`/api/news?topic=${topic}`); } catch { return; }
-    const stories = (data.items || []).map(storyHtml);
+    const items = data.items || [], stories = items.map(storyHtml);
+    // Reading further on: stay on that story when new ones arrive above it. On the first page: show the new ones.
+    const now = first === null && shownAt > 0 ? items.findIndex((x) => x.id === ids[shownAt]) : -1;
+    ids = items.map((x) => x.id);
     $("deck").classList.toggle("no-news", !stories.length);
     $("deck").dataset.empty = stories.length ? "" : topic === "opened" ? "Stories you open stay here for 30 days" : data.updated ? "No stories right now" : "Fetching the news…";
-    carousel.set(stories, first);
+    carousel.set(stories, now >= 0 && now !== shownAt ? now : first);
   }
 
   $("topics").addEventListener("click", (e) => {

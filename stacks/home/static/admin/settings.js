@@ -28,6 +28,7 @@ let ordering = false;         // "Change order" is on: rows show arrows instead 
 let editing = null;           // id of the added app whose name and address are open
 let passkeyList = [];
 let passkeyState = "loading"; // loading | ok | insecure (not the HTTPS name) | error
+let updates = [];             // newer versions, looked for once a day by the NAS
 let armed = null;             // the destructive button waiting for its second click
 
 function sectionFromHash() {
@@ -49,6 +50,7 @@ async function load() {
   if (r.status === 401) { location.reload(); return false; }
   if (!r.ok) return false;
   S = await r.json();
+  updates = (await fetch("/api/updates").then((u) => (u.ok ? u.json() : null)).catch(() => null))?.items ?? updates;
   return true;
 }
 
@@ -198,6 +200,20 @@ function appRow(s) {
   </div>`;
 }
 
+// One row per page of Dockge: Mission Control's parts are updated together
+function drawUpdates() {
+  if (!updates.length) return "";
+  const dockge = S.services.find((s) => s.id === "dockge");
+  const rows = Object.values(Object.groupBy(updates, (u) => u.stack || u.name)).map((parts) => {
+    const what = parts.map((u) => (parts.length > 1 ? `${u.name} ` : "") + (u.current ? `${u.current} → ${u.latest}` : "")).map((x) => x.trim()).filter(Boolean).join(" · ");
+    const name = parts.length > 1 ? parts[0].stack.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : parts[0].name;
+    return `<div class="row"><div class="grow">${esc(name)}${what ? `<small>${esc(what)}</small>` : ""}</div>
+      ${dockge?.port && parts[0].stack ? `<a href="${at(dockge.port, dockge.scheme)}/compose/${encodeURIComponent(parts[0].stack)}" target="_blank" rel="noopener">Open ↗</a>` : ""}</div>`;
+  });
+  return `<h3 id="updates">Updates</h3><div class="group">${rows.join("")}</div>
+    <p class="note">Open one in Dockge and press Update. If a version is shown here, first change it after “image:”.</p>`;
+}
+
 const inDock = () => S.services.filter((s) => s.state === "known" && s.on_dock);
 
 function drawApps() {
@@ -214,6 +230,7 @@ function drawApps() {
     ${fresh.length ? `<h3>New on the NAS</h3><div class="group">${fresh.map((s) => newRow(s)).join("")}</div>` : ""}
     <h3 class="spread"><span>${fresh.length ? "Your apps" : ""}</span><span>In the dock</span></h3>
     <div class="group">${known.map(appRow).join("")}</div>
+    ${drawUpdates()}
     ${ignored.length ? `<details class="ignored"${ignoredOpen ? " open" : ""}><summary>Ignored (${ignored.length})</summary><div class="group">${ignored.map((s) => newRow(s, true)).join("")}</div></details>` : ""}`;
 }
 
@@ -253,7 +270,7 @@ function drawPasskeys() {
 
 function drawAccount() {
   const field = (id, label, auto) => `<label class="field" for="${id}">${label}<input id="${id}" type="password" required autocomplete="${auto}"></label>`;
-  return `${head("Account", "One login for Home, Mission Control and Netwatch.")}
+  return `${head("Account", "One login for Home and for every app you open from it.")}
     ${drawPasskeys()}
     <h3>Change password</h3>
     <form class="group" id="change-pw">
@@ -467,6 +484,7 @@ addEventListener("hashchange", () => {
 (async () => {
   if (!(await load())) { pane.innerHTML = `<p class="sub">Couldn't load the settings. Reload to try again.</p>`; return; }
   render();
+  if (location.hash === "#updates") $("updates")?.scrollIntoView({ block: "center" });
   if (section === "account") loadPasskeys().then(render);
 })();
 // Pick up new containers while the page is open, but never redraw under someone who is typing

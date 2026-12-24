@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { esc, formatAgo, step, pageSize, inPages, greeting, fmtTB, fmtMbps, otherLabel, applyLayout, moveItem, pageLink, findActions, quietLine, channelLine } from "./lib.js";
+import { esc, formatAgo, step, pageSize, inPages, greeting, fmtTB, fmtMbps, otherLabel, applyLayout, moveItem, pageLink, findActions, quietLine, channelLine, updatesLine, shortAgo, backupsLine } from "./lib.js";
 
 test("step clamps at both ends", () => {
   assert.equal(step(0, -1, 10), 0);
@@ -102,7 +102,10 @@ test("pageLink: our own pages stay in this tab and keep HTTPS", () => {
 });
 
 test("pageLink: other apps open beside it, on the scheme they speak", () => {
-  assert.deepEqual(pageLink(SECURE, 5001), { href: "http://nas.example:5001", same: false });
+  assert.deepEqual(pageLink(SECURE, 5001), { href: "https://nas.example:5003", same: false });      // through Caddy
+  assert.deepEqual(pageLink(SECURE, 9443, "https"), { href: "https://nas.example:9943", same: false });
+  assert.deepEqual(pageLink(SECURE, 9000), { href: "http://nas.example:9000", same: false });      // one Caddy doesn't know
+  assert.deepEqual(pageLink(PLAIN, 5001), { href: "http://192.0.2.5:5001", same: false });
   assert.deepEqual(pageLink(PLAIN, 9443, "https"), { href: "https://192.0.2.5:9443", same: false });
 });
 
@@ -143,4 +146,20 @@ test("quietLine only says all is well when everything could be checked", () => {
 test("channelLine uses plain words", () => {
   assert.equal(channelLine({ online: 96, lag: 60, offline: 100 }), "96 work · 60 are slow · 100 don't answer");
   assert.equal(channelLine({ online: 1, lag: 1, offline: 1 }), "1 works · 1 is slow · 1 doesn't answer");
+});
+
+test("updatesLine is silent when there is nothing to update", () => {
+  assert.equal(updatesLine(0), "");
+  assert.equal(updatesLine(undefined), "");
+  assert.equal(updatesLine(1), "1 update ready");
+  assert.equal(updatesLine(3), "3 updates ready");
+});
+
+test("backupsLine: one word, then how old each copy is", () => {
+  const now = 1_800_000_000, row = (id, name, age, late = false) => ({ id, name, last: now - age, late });
+  const rows = [row("iphone", "iPhone", 2 * 86400), row("pc", "PC", 3 * 3600), row("documents", "Documents", 60), row("disks", "Disk check", 9 * 86400)];
+  assert.deepEqual(backupsLine(rows, now), { value: "Up to date", text: "iPhone 2 days · PC 3 h · Documents now" });
+  assert.equal(backupsLine([row("iphone", "iPhone", 9 * 86400, true), ...rows.slice(1)], now).value, "1 late");
+  assert.deepEqual(backupsLine([], now), { value: "—", text: "none yet" });
+  assert.equal(shortAgo(now - 86400, now), "1 day");
 });
