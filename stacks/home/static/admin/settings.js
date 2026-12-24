@@ -28,6 +28,8 @@ let ordering = false;         // "Change order" is on: rows show arrows instead 
 let editing = null;           // id of the added app whose name and address are open
 let passkeyList = [];
 let passkeyState = "loading"; // loading | ok | insecure (not the HTTPS name) | error
+let telegram = null;          // the bot: { state: off | waiting | expired | on | refused, bot, link, morning }
+let tokenOpen = false;        // the steps to connect it are open
 let updates = [];             // newer versions, looked for once a day by the NAS
 let armed = null;             // the destructive button waiting for its second click
 
@@ -52,6 +54,11 @@ async function load() {
   S = await r.json();
   updates = (await fetch("/api/updates").then((u) => (u.ok ? u.json() : null)).catch(() => null))?.items ?? updates;
   return true;
+}
+
+async function loadTelegram() {
+  const r = await fetch("/api/telegram").catch(() => null);
+  if (r?.ok) telegram = await r.json();
 }
 
 let toastTimer;
@@ -146,7 +153,38 @@ function drawAlerts() {
     <div class="group"><div class="row"><div class="grow">Phone notifications
       <small>${S.alerts.push ? "Urgent alerts reach your phone." : "Off: urgent alerts only show on Home."} Uptime Kuma sends its own messages.${kumaLink}</small></div>
       ${toggle(S.alerts.push, "Phone notifications", `data-act="push" data-key="push"`)}</div></div>
-    <div class="group">${rows}</div>`;
+    <div class="group">${rows}</div>
+    ${drawTelegram()}`;
+}
+
+// The bot: connect it (token, then a link to open on the phone), or switch what it does
+function drawTelegram() {
+  if (!telegram) return "";
+  const title = `<h3>Telegram</h3>`;
+  const row = (text, small, right) => `<div class="row"><div class="grow">${text}<small>${small}</small></div>${right}</div>`;
+  const button = (act, label, cls = "btn") => `<button type="button" class="${cls}" data-act="${act}" data-key="${act}">${label}</button>`;
+  const { state } = telegram, name = esc(telegram.bot || "");
+  if (tokenOpen) {
+    return `${title}<form class="group" id="add-telegram">
+      ${row("Make a bot", 'In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather ↗</a> and send /newbot. Choose any name. It answers with a token, a long line of letters and numbers.', "")}
+      <div class="row"><input class="grow" id="tg-token" required autocomplete="off" spellcheck="false" placeholder="Paste the token here" aria-label="Token from @BotFather">
+        ${button("tg-close", "Cancel", "quiet-btn")}<button class="btn" id="tg-add">Connect</button></div></form>`;
+  }
+  if (state === "off") {
+    return `${title}<div class="group">${row("Ask the NAS from your phone", "A bot that tells you how things are, from anywhere, and can restart an app.", button("tg-open", "Set up"))}</div>`;
+  }
+  if (state === "refused") {
+    return `${title}<div class="group">${row(`@${name} doesn't work any more`, "Telegram refuses its token. Paste a new one from @BotFather.", button("tg-open", "Set up again"))}</div>`;
+  }
+  if (state === "on") {
+    return `${title}<div class="group">
+      ${row(`@${name}`, "It answers only you. Open the chat and type / to see what it can do.", confirmButton("tg-remove", "Disconnect", "Disconnect"))}
+      ${row("Morning summary", "Every day at 7: the weather, what needs attention, new episodes.", toggle(telegram.morning, "Morning summary", `data-act="tg-morning" data-key="tg-morning"`))}</div>`;
+  }
+  const waiting = state === "waiting";
+  return `${title}<div class="group">${row(waiting ? "Last step" : "The link is too old",
+    waiting ? `Open @${name} on the phone or PC where you use Telegram, then press Start. The link works for 15 minutes.` : "It only works for 15 minutes.",
+    `<span class="acts">${button("tg-cancel", "Cancel", "quiet-btn")}${waiting ? `<a class="btn" href="${esc(telegram.link)}" target="_blank" rel="noopener">Open Telegram</a>` : button("tg-link", "New link")}</span>`)}</div>`;
 }
 
 // What an app is for; for one Docker brought in, the name and port it has there
@@ -321,6 +359,8 @@ async function fireArmed(key) {
     else if (r.status !== 401) toast(r.data.error || "Couldn't remove the passkey.", true);
     await loadPasskeys();
     render();
+  } else if (key === "tg-remove") {
+    if (await telegramPost("remove")) toast("Disconnected. You can also delete the bot in @BotFather.");
   } else if (key === "logout-all") {
     const r = await post("/api/account/logout-everywhere");
     if (r.ok) location.href = "/";
@@ -330,7 +370,20 @@ async function fireArmed(key) {
   }
 }
 
+async function telegramPost(what, body) {
+  const r = await post(`/api/telegram/${what}`, body);
+  if (!r.ok && r.status !== 401) toast(r.data.error || "That couldn't be saved.", true);
+  await loadTelegram();
+  render();
+  return r.ok;
+}
+
 const ACTIONS = {
+  "tg-open": () => { tokenOpen = true; render(); $("tg-token").focus(); },
+  "tg-close": () => { tokenOpen = false; render(); },
+  "tg-cancel": () => telegramPost("remove"),
+  "tg-link": () => telegramPost("link"),
+  "tg-morning": (b) => telegramPost("morning", { on: b.getAttribute("aria-checked") !== "true" }),
   "feed-on": (b) => save(`/api/settings/feeds/${encodeURIComponent(b.dataset.id)}`, { enabled: b.getAttribute("aria-checked") !== "true" }),
   arm: (b) => {
     const key = b.dataset.key;
@@ -362,7 +415,7 @@ $("nav").addEventListener("click", (e) => {
   if (!b) return;
   section = b.dataset.s;
   armed = editing = null;
-  ordering = false;
+  ordering = tokenOpen = false;
   history.replaceState(null, "", `#${section}`);
   render();
   if (section === "account") loadPasskeys().then(render);
@@ -398,6 +451,13 @@ pane.addEventListener("submit", async (e) => {
     const ok = await save("/api/settings/feeds", { url, topic: $("f-topic").value, lang: $("f-lang").value });
     if (ok) toast("Feed added.");
     else $("f-url").value = url;
+  } else if (e.target.id === "add-telegram") {
+    const token = $("tg-token").value;
+    $("tg-add").disabled = true;
+    const r = await post("/api/telegram/connect", { token });
+    if (r.ok) { tokenOpen = false; await loadTelegram(); return render(); }
+    $("tg-add").disabled = false;
+    if (r.status !== 401) toast(r.data.error || "That couldn't be saved.", true);
   } else if (e.target.id === "add-passkey") {
     await addPasskey();
   } else if (e.target.id === "change-pw") {
@@ -483,6 +543,7 @@ addEventListener("hashchange", () => {
 // ---------- start ----------
 (async () => {
   if (!(await load())) { pane.innerHTML = `<p class="sub">Couldn't load the settings. Reload to try again.</p>`; return; }
+  await loadTelegram();
   render();
   if (location.hash === "#updates") $("updates")?.scrollIntoView({ block: "center" });
   if (section === "account") loadPasskeys().then(render);
@@ -493,3 +554,11 @@ setInterval(async () => {
   if (document.hidden || typing || drag || section !== "apps") return;
   if (await load()) render();
 }, 30000);
+// Somebody just pressed Start in Telegram: say so here too
+setInterval(async () => {
+  if (document.hidden || section !== "alerts" || telegram?.state !== "waiting") return;
+  await loadTelegram();
+  if (telegram.state === "waiting") return;
+  if (telegram.state === "on") toast("Telegram is connected.");
+  render();
+}, 3000);

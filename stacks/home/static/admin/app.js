@@ -16,6 +16,7 @@ const APPS = {
   speedtest: { name: "Speedtest", port: 8765 },
   dockge: { name: "Dockge", port: 5001 },
   qbittorrent: { name: "qBittorrent", port: 8888 },
+  autobangumi: { name: "AutoBangumi", port: 7892 },
   ugos: { name: "UGOS", port: 9443, scheme: "https" },
 };
 

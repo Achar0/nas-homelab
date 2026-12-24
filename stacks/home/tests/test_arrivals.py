@@ -31,6 +31,10 @@ class Parse(unittest.TestCase):
         s, e = arrivals.show_episode("[Group][Another_Show][01-13][BIG5][1080p][BDrip][HEVC]", "/downloads/x")
         self.assertEqual((s, e), ("Another Show", "01-13"))
 
+    def test_everything_in_brackets(self):
+        self.assertEqual(arrivals.show_episode("【组】★10月新番★[节目 / Sample Show][54][1080p][简日双语]", ""), ("Sample Show", "E54"))
+        self.assertEqual(arrivals.show_episode("[Group][Sample Show][07 END][1080p]", ""), ("Sample Show", "E07"))
+
     def test_underscores_become_spaces(self):
         s, _ = arrivals.show_episode("Some_Show_TV+OVA+Extras_dub jpn sub chs (2023-05-13)", "/downloads/x")
         self.assertEqual(s, "Some Show TV+OVA+Extras dub jpn sub chs (2023-05-13)")
