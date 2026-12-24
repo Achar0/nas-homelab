@@ -452,13 +452,10 @@ Copying files to the NAS:
 - [`scripts/sync-from-nas.sh`](scripts/sync-from-nas.sh) pulls the current configs back into this repo. Run it before committing.
 - [`scripts/nas-check.sh`](scripts/nas-check.sh) `start` | `status`: monthly integrity check, run from the laptop (`NAS=user@host`, SSH on, sudo password). `start` runs a btrfs scrub (every block against its checksum) and then the RAID check (both disks compared, unread sectors exercised), detached from SSH. `status` shows progress; good is scrub `no errors found` and RAID `mismatches 0`. UGOS's own scheduler refuses the pool ("no eligible storage pools", probably because of the SSD cache), so this replaces it. First run 2026-11-13: 897 GiB in 58 min, no errors; now about 3 h for the scrub and 7 h for the RAID check, and everything on the disks is slower meanwhile.
 
-After an update of a UGREEN app (UGOS recreates its container):
-
-| App | What to check |
-|---|---|
-| qBittorrent | **Memory cap**, lost with the old container: `docker update --memory 1536m --memory-swap 2048m qbittorrent-app-1`. |
-| qBittorrent | *Settings → Advanced*: network interface `eth0`, disk IO type `POSIX-compliant`. They are in its own config and should survive. With "any interface" it announces every torrent from all 23 Docker addresses at once (51,000 announces) and takes several GB of memory. |
-| qBittorrent | The `/media` folder is still mounted (the library shows its files, no torrent says "missing files"). |
+- [`scripts/after-app-update.sh`](scripts/after-app-update.sh): run it after UGOS updates qBittorrent. UGOS recreates the container, so the script puts the memory cap back and checks what an update could have reset:
+  - the `/media` folder is still mounted;
+  - network interface `eth0` and disk IO type `POSIX-compliant` (*Settings → Advanced*). With "any interface" it announces every torrent from all 23 Docker addresses at once (51,000 announces) and takes several GB of memory;
+  - no torrent says "missing files".
 
 Recreate the Speedtest token (read by Mission Control's collector):
 
