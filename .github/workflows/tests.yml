@@ -1,0 +1,46 @@
+# Runs the tests of every service when its code changes. They use invented data: no secrets, no NAS.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["stacks/**", ".github/workflows/tests.yml"]
+  pull_request:
+    paths: ["stacks/**", ".github/workflows/tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: ${{ matrix.stack }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [home, mission-control/collector, mission-control/web, netwatch]
+    defaults:
+      run:
+        working-directory: stacks/${{ matrix.stack }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"   # as in the Dockerfiles
+      # Home's only library, in the version its Dockerfile installs
+      - if: matrix.stack == 'home'
+        run: pip install "$(grep -o 'cryptography==[0-9.]*' Dockerfile)"
+      - run: python -m unittest discover -s tests
+
+  pages:
+    name: pages (JavaScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: node --test stacks/home/static/*.test.mjs stacks/mission-control/web/static/*.test.mjs

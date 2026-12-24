@@ -360,7 +360,7 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 - **Updates:** once a day Home asks the image registries and GitHub if something newer exists ([`updates.py`](stacks/home/updates.py)). It downloads nothing; Settings → Apps lists them with a link to the stack in Dockge.
 - **Previews:** `?demo=urgent` shows the takeover and `?demo=many` shows four sample alert cards, without storing or pushing anything. Headless screenshots also need `?static`.
 - **Push limits:** one push per incident, the same problem at most once an hour, at most 10 urgent pushes an hour. An attack must still be live on polls ≥ 3 min apart to escalate (a single sighting never takes over).
-- **Tests:** `python3 -m unittest discover -s tests` in `stacks/home`, and `node --test lib.test.mjs` in `static/`.
+- **Tests:** `python3 -m unittest discover -s tests` in `stacks/home`, and `node --test *.test.mjs` in `static/`. GitHub runs them, with those of Mission Control and Netwatch, on every pull request that touches a service ([`tests.yml`](.github/workflows/tests.yml)).
 
 **Desk display.** An Android app (own code, its own repo: [Achar0/nas-homelab-desk](https://github.com/Achar0/nas-homelab-desk)) on the spare Xiaomi phone, standing sideways next to the desk. Design: [`docs/superpowers/specs/2026-12-17-desk-display-design.md`](docs/superpowers/specs/2026-12-17-desk-display-design.md).
 
@@ -441,7 +441,7 @@ A one-screen page for "what happened?": every chart opens on the last 24 h and g
 - Tailscale's socket is shared through `tailscale/run/` (mounted at `/var/run/tailscale`).
 - The docker proxy (homepage stack) is reached through a socket file, `homepage/run/docker.sock`, that only the owner's user can open. Its rules are in [`docker-proxy.cfg`](stacks/homepage/docker-proxy.cfg): list containers, read one, its stats and its image, restart one. Everything else is refused.
 - Page files (`web/static/`) are mounted read-only: edits need no rebuild. Python changes need `docker compose up -d --build <service>`.
-- Tests: `python3 -m unittest discover -s tests` in `collector/` and `web/`; `node --test lib.test.mjs geo.test.mjs` in `web/static/`.
+- Tests: `python3 -m unittest discover -s tests` in `collector/` and `web/`; `node --test *.test.mjs` in `web/static/`.
 - Cost: ~120 MB RAM for all five containers at start; Prometheus disk grows to a few GB per year.
 
 **Adding a card:** add an entry to `CARDS` in `web/static/metrics.js` (key number, chart series, tiles as PromQL). If the data isn't in Prometheus yet, add a parse function in `collector/sources.py` (with a fixture test) and a fetcher in `collector.py`.
@@ -579,6 +579,7 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 - **One login for every app:** each app now has an HTTPS address that opens with Home's login, and Home's links use it. Dockge and Glances are no longer reachable any other way.
 - **qBittorrent froze the NAS** at 14:27 (memory down to 5 %, every page timing out). At each start or network change it announced its 43 torrents from all 23 Docker addresses, about 51,000 requests at once. It now uses only `eth0`, with a memory cap: 61 MB after a restart instead of 3.6 GB.
 - **Memory limits and log rotation** on every container.
+- **Tests run by themselves** on GitHub when a service changes, before the change reaches `main`. The map is published with the current versions of GitHub's actions: the old ones were being retired.
 - **Home, two questions that had no answer:**
   - *"Why have the disks been noisy for hours?"* The status line, the bot's `/status` and the morning summary say that the disks are being checked, and until about when.
   - *"Where is my bot?"* An app without a page can now be added in Settings → Apps: it is listed, "Open or search" finds it, and both the page and the Telegram bot can restart it. The search also finds the apps that aren't in the dock.
