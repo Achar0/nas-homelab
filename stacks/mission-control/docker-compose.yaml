@@ -44,7 +44,7 @@ services:
     network_mode: host
     user: root
     command: ["--web.listen-address=127.0.0.1:9633"]
-    cap_add: [SYS_RAWIO, SYS_ADMIN]
+    cap_add: [SYS_RAWIO, SYS_ADMIN]   # the hard disks need the first, the NVMe refuses without the second (tried 2026-12-24)
     devices:
       - /dev/sda:/dev/sda
       - /dev/sdb:/dev/sdb
