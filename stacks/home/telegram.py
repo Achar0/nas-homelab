@@ -93,6 +93,7 @@ class Bot:
         """Written first, used after: if it can't be saved nothing changes. Only Home's user can read it."""
         part = self.path + ".part"
         with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            os.fchmod(f.fileno(), 0o600)   # the NAS's own access rules open new files to everyone
             json.dump(data, f)
         os.replace(part, self.path)
         self.data = data

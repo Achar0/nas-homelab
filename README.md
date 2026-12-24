@@ -94,6 +94,7 @@ Harmless kernel message: `btrfs usrquota disabled (failed to load tree)`.
 | IPv6 DNS | AdGuard public DNS `2a10:50c0::ad1:ff`. The LAN has no global IPv6, so this field only satisfies the router form. |
 | Port forwarding | None automatic: the router does not answer UPnP requests (checked with `scripts/upnp_list.py`). |
 | Remote access | **Tailscale** (stack `tailscale`). The NAS is node `nas` on the tailnet and advertises the subnet route `192.168.1.0/24`, so the `192.168.1.x` addresses work from outside home. The route must be approved once in the Tailscale admin console. |
+| DNS away from home | AdGuard answers on the NAS's Tailscale address too, through the small forwarder [`adguard-away`](stacks/adguard-away/docker-compose.yaml). To use it, set that address as the tailnet's DNS: [steps](docs/2026-12-24-open-issues.md#9-ad-blocking-away-from-home). |
 
 ```mermaid
 flowchart LR
@@ -137,6 +138,7 @@ All stacks live in `/volume1/docker/<stack>/` on the NAS and in [`stacks/`](stac
 | Service | URL | Stack folder | Purpose |
 |---|---|---|---|
 | AdGuard Home | `https://<nas-name>.<tailnet>.ts.net:8083`, http://192.168.1.14:8080 | `adguard` | Network-wide ad and tracker blocking (DNS) |
+| AdGuard away | — (DNS on the NAS's Tailscale address) | `adguard-away` | Passes DNS questions from phones and laptops away from home to AdGuard. A stack of its own, so the DNS at home never depends on it |
 | Caddy | `https://<nas-name>.<tailnet>.ts.net`, one port per app (see the rows below and :9943 for UGOS) | `caddy` | HTTPS in front of every app, with a certificate from Tailscale. Home's login opens them all |
 | Home | `https://<nas-name>.<tailnet>.ts.net:3443` (guest and admin pages; :3001 redirects there, only the TV page, public news and `/iptv.m3u` stay on http://192.168.1.14:3001) | `home` | Public summary for family and guests, the TV idle page at `/tv` and the clean IPTV playlist at `/iptv.m3u`; the owner's page at `/admin/` (attention with urgent takeover + push, news, arrivals, IPTV lists, dock) needs the admin login (own code, passkeys or password) |
 | Homepage (retired) | — | `homepage` | Old gethomepage dashboard; only its docker proxy (`dockerproxy`) still runs |
@@ -320,17 +322,24 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 - Summary text is reduced to plain text on the server.
 - **Archive** (`data/news.db`, SQLite): every story shown is kept for 30 days; stories whose *Read more* link you clicked are kept for 90 days from the last click, with an open count. Pruned on every feed refresh.
 
-**How it works.** One Python process (stdlib only, ~20 MB RAM), `server.py`, with pure modules `feeds.py`, `attention.py`, `arrivals.py`, `weather.py` and `iptv.py`.
+**How it works.** One Python process (stdlib only, ~20 MB RAM), `server.py`, with pure modules `feeds.py`, `attention.py`, `arrivals.py`, `episodes.py`, `report.py`, `weather.py` and `iptv.py`.
 
-- **Workers:** feeds every 15 min, attention every 30 s, arrivals every 60 s, weather every 30 min, IPTV check every 6 h.
+- **Workers:** feeds every 15 min, attention every 30 s, arrivals every 60 s, weather every 30 min, IPTV check every 6 h, missing episodes every 5 min (the feeds themselves once an hour), and the Telegram bot.
 - **State:** `data/state.json` (incidents, dismissals, acknowledgements).
 - **API:**
   - `GET /api/attention`, `/api/news?topic=`, `/api/arrivals`, and `/api/prom/query` (read-only, instant queries only).
   - `POST /api/attention/<id>/dismiss|ack` (change only the state file) and `POST /api/news/<id>/open` (records a click in the archive).
 - **Inputs:** Prometheus, Netwatch, the docker proxy (state and `RestartCount`), qBittorrent, the backup marks and Uptime Kuma `/metrics`. Kuma needs `KUMA_API_KEY` in `home/.env`; without it, those rules are skipped and the API lists `kuma` in `sources_down`.
-- **What raises an alert, besides Kuma, the drives, space, speed and Netwatch:** less than 10 % of memory free (names the app that uses the most; urgent after 2 minutes), a container that has stopped or fails its own check, a download that hasn't moved for 12 hours, a backup that is late. Cards about an app have a **Restart** button.
+- **What raises an alert, besides Kuma, the drives, space, speed and Netwatch:** less than 10 % of memory free (names the app that uses the most; urgent after 2 minutes), a container that has stopped or fails its own check, a download that hasn't moved for 12 hours, a backup that is late, an episode that never arrived, damaged data found on the disks (urgent), two disks that aren't identical. Cards about an app have a **Restart** button.
+- **Missing episodes:** AutoBangumi remembers what it handed to qBittorrent, not what it failed to. Home reads its database (`/autobangumi/data.db`, read-only) and the same feeds, applies each show's filter, and warns when an episode has been out for 6 hours without arriving. It also warns when AutoBangumi hasn't looked for 6 hours or a feed doesn't answer. What was already missing at the first look is left alone, another version of the same episode counts as arrived, and after a week the warning goes away. State in `data/episodes.json`.
+- **Telegram bot** ([`telegram.py`](stacks/home/telegram.py), texts in [`report.py`](stacks/home/report.py)): `/status`, `/services`, `/torrents`, `/speed`, `/dns`, `/net`, `/backups`, `/restart` and an optional summary every morning at 7.
+  - Set up in Settings → Alerts → Telegram: paste the token from @BotFather, then open a link that works once, for 15 minutes. Whoever opens it is the owner; everybody else gets no answer.
+  - Long polling: Home asks Telegram for messages, so no port is open.
+  - A restart needs a second tap within 2 minutes, and never touches Home itself.
+  - Telegram can read what the bot writes, so it never mentions documents or the NAS's addresses. Names of downloads and problems do appear.
+  - Token and chat in `data/telegram.json`, readable only by the app's own user, and never shown or logged.
 - **Restart:** `POST /api/apps/<id>/restart` (login, JSON and same-origin only), from the card or by typing the app's name in "Open or search". Never Home itself.
-- **Backups:** Home only reads the time of the files in `/volume1/docker/backup-marks/`, which each job touches after a success: `pc` (the laptop's daily restic), `documents` (Paperless' export), `disks` (`nas-check.sh start`). The iPhone's is `iphone-backup/data/last_success`. A new job needs one line in [`backups.py`](stacks/home/backups.py) and a `touch` at its end.
+- **Backups:** Home only reads the time of the files in `/volume1/docker/backup-marks/`, which each job touches after a success: `pc` (the laptop's daily restic), `documents` (Paperless' export), `disks` (the monthly disk check). The iPhone's is `iphone-backup/data/last_success`. A new job needs one line in [`backups.py`](stacks/home/backups.py) and a `touch` at its end.
 - **Updates:** once a day Home asks the image registries and GitHub if something newer exists ([`updates.py`](stacks/home/updates.py)). It downloads nothing; Settings → Apps lists them with a link to the stack in Dockge.
 - **Previews:** `?demo=urgent` shows the takeover and `?demo=many` shows four sample alert cards, without storing or pushing anything. Headless screenshots also need `?static`.
 - **Push limits:** one push per incident, the same problem at most once an hour, at most 10 urgent pushes an hour. An attack must still be live on polls ≥ 3 min apart to escalate (a single sighting never takes over).
@@ -450,7 +459,11 @@ Copying files to the NAS:
 
 - `scp`/`sftp` cannot write under `/volume1`. Use `ssh <user>@192.168.1.14 'cat > /path/file' < localfile`, or for folders `tar -C dir -cf - . | ssh … 'tar -C /dest -xf -'`.
 - [`scripts/sync-from-nas.sh`](scripts/sync-from-nas.sh) pulls the current configs back into this repo. Run it before committing.
-- [`scripts/nas-check.sh`](scripts/nas-check.sh) `start` | `status`: monthly integrity check, run from the laptop (`NAS=user@host`, SSH on, sudo password). `start` runs a btrfs scrub (every block against its checksum) and then the RAID check (both disks compared, unread sectors exercised), detached from SSH. `status` shows progress; good is scrub `no errors found` and RAID `mismatches 0`. UGOS's own scheduler refuses the pool ("no eligible storage pools", probably because of the SSD cache), so this replaces it. First run 2026-11-13: 897 GiB in 58 min, no errors; now about 3 h for the scrub and 7 h for the RAID check, and everything on the disks is slower meanwhile.
+- [`scripts/nas-check.sh`](scripts/nas-check.sh) `install` | `start` | `status` | `remove`: the monthly integrity check, controlled from the PC (`NAS=user@host`, SSH on, sudo password). UGOS's own scheduler refuses the pool ("no eligible storage pools", probably because of the SSD cache), so this replaces it.
+  - `install`, once: the NAS then checks itself on the first Sunday of every month at 00:30 (systemd timer, files in [`scripts/nas/`](scripts/nas/)). First a btrfs scrub (every block against its checksum), then the RAID check (both disks compared). About 3 h and 7 h; everything on the disks is slower meanwhile.
+  - Home reads the result by itself: btrfs's error counters through Prometheus, the disk comparison from `/sys/block/md1/md`. It also warns if no check has finished for 40 days, for example because a UGOS update removed the timer: run `install` again.
+  - `status` shows progress and, if something is damaged, which files. After restoring them from a snapshot, reset the counter: `sudo btrfs device stats -z /volume1`.
+  - Runs so far: 2026-11-13 (897 GiB, no errors) and 2026-12-24 (files: no errors).
 
 - [`scripts/after-app-update.sh`](scripts/after-app-update.sh): run it after UGOS updates qBittorrent. UGOS recreates the container, so the script puts the memory cap back and checks what an update could have reset:
   - the `/media` folder is still mounted;
@@ -520,12 +533,13 @@ Root-only tasks:
 | Mission Control | Prometheus, exporters and collector listen on `127.0.0.1` only; the page (served on :8843 over HTTPS; plain :8800 redirects) exposes read-only queries, never Prometheus' admin API. Every path needs the admin login. |
 | Admin login | Home's `/admin/` and APIs, Mission Control and Netwatch refuse without the session cookie (HttpOnly, SameSite=Strict). Admin pages are served over HTTPS (Caddy, certificate from Tailscale) and the session cookie is `Secure`. Plain HTTP on the old ports redirects or refuses, so the password no longer travels in clear. Passkeys (Face ID / Touch ID) sign in without typing the password; the password stays as fallback. Loopback is trusted only for internal calls without `X-Forwarded-*` headers. |
 | Other apps | On their HTTPS address they open only with Home's login (Caddy asks Home first, [§3](#3-services)). Dockge and Glances have no other address. |
+| Telegram bot | Off until a token is added. Answers one private chat, read-only except for restarting an app after a second tap. Setting it up needs Home's login. |
 | Limits | Every container of these stacks has a memory limit and at most 30 MB of logs, so one app can't take the whole NAS down. |
 | Secrets | `.env` files and app data are never committed. See `.gitignore` and the `.env.example` files. |
 | Paperless | Own login, sign-ups off, HTTPS only (it listens on `127.0.0.1:8010`). The folder is readable only by the owner. AI features are off: no document leaves the NAS. |
 | Runs as root | The UGREEN qBittorrent app uses `PUID=0`/`PGID=0`. |
 | Monitoring | Uptime Kuma (service up/down → ntfy), Netwatch (attacker or unexpected-inbound flags → ntfy), Mission Control (history, SMART health). |
-| Backup | **None off-site** (paid cloud dropped, #7). RAID 1 covers one failed disk; UGOS btrfs snapshots (read-only, admin-only to delete) cover deletion and ransomware coming through a share; `scripts/nas-check.sh` monthly for silent corruption. Theft, fire or an attacker with UGOS admin are not covered. The SSD cache is `writethrough`, so losing the NVMe loses no data. |
+| Backup | **None off-site** (paid cloud dropped, #7). RAID 1 covers one failed disk; UGOS btrfs snapshots (read-only, admin-only to delete) cover deletion and ransomware coming through a share; a monthly check of every file and of both disks finds silent corruption (`scripts/nas-check.sh install`). Theft, fire or an attacker with UGOS admin are not covered. The SSD cache is `writethrough`, so losing the NVMe loses no data. |
 
 ## 11. Known issues and next steps
 
@@ -557,6 +571,11 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 - **Uptime Kuma:** AdGuard's monitor now asks a real DNS question instead of opening its page. New monitors for Netwatch, AutoBangumi and Speedtest. Every monitor tries three times before saying something is down: restarting Home used to report Mission Control as down.
 - **qBittorrent:** its protection against commands sent by other websites is on.
 - **Home, news:** back to two large stories at a time. Six small ones on two rows were too busy.
+- **Every open issue** worked through; what was done, what was decided and the steps left for the owner are in [docs/2026-12-24-open-issues.md](docs/2026-12-24-open-issues.md):
+  - **Telegram bot** (#8) and the **missing episode** alert (#10) in Home.
+  - **Disk check** (#7) that the NAS can run by itself every month, and alerts for damaged data.
+  - **Ad blocking away from home** (#9): AdGuard answers over Tailscale through `adguard-away`.
+  - **AutoBangumi** downloaded every episode twice, once per kind of subtitles, and the two copies fought over the same name. One kind is now filtered out.
 - **Home, small fixes** (part of #11):
   - A paused download says "Paused" instead of showing a time left that never moves.
   - An alert whose app stopped answering disappears after 7 days instead of staying forever. Disk and RAID alerts are kept.
