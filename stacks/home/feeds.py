@@ -15,6 +15,7 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 CONTENT = "{http://purl.org/rss/1.0/modules/content/}encoded"
 MAX_SUMMARY = 600
 DEDUPE_WINDOW = 12 * 3600
+_ESCAPED_TAG = re.compile(r"&lt;/?[a-zA-Z]")
 
 
 class _Text(HTMLParser):
@@ -39,10 +40,13 @@ class _Text(HTMLParser):
 
 def clean(text):
     """HTML -> plain text, whitespace collapsed, cut at a word boundary."""
+    text = text or ""
+    if "<" not in text and _ESCAPED_TAG.search(text):
+        text = html.unescape(text)   # some feeds escape their HTML twice
     p = _Text()
-    p.feed(html.unescape(text or "") if "<" not in (text or "") else text or "")
+    p.feed(text)
     p.close()
-    out = re.sub(r"\s+", " ", html.unescape("".join(p.parts))).strip()
+    out = re.sub(r"\s+", " ", "".join(p.parts)).strip()
     if len(out) > MAX_SUMMARY:
         out = out[:MAX_SUMMARY].rsplit(" ", 1)[0].rstrip(" ,;:.-") + "…"
     return out

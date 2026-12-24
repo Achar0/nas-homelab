@@ -7,6 +7,8 @@ when it started, whether it was pushed, resolved, dismissed or acknowledged.
 An incident is one continuous stretch of a condition. When it clears it stays listed as
 resolved for 24 h; if it comes back later it is a new incident (alerts and pushes again).
 """
+import backups
+
 KEEP_RESOLVED = 24 * 3600
 KEEP_UNCHECKED = 7 * 24 * 3600  # its source stopped answering for good: nothing can resolve it any more
 NETWATCH_ACTIVE = 300          # a Netwatch entry seen in the last 5 min counts as ongoing
@@ -15,15 +17,18 @@ DEFAULT_RULES = {"free_pct": 15, "service_down_min": 2, "intrusion_min": 3, "hot
 PUSH_COOLDOWN = 3600           # the same problem pushes at most once an hour (flapping services)
 PUSH_CAP_PER_HOUR = 10         # and never more than 10 urgent pushes an hour in total (scans from many IPs)
 LEVELS = {"urgent": 0, "normal": 1}
+MEMORY_FREE_PCT = 10            # below this the NAS starts to stall; in normal use it never goes under 23
+MEMORY_URGENT_S = 120
+STUCK_S = 12 * 3600            # a download nobody has sent anything for
 UGOS_APPS = ("qbittorrent", "theater", "firefox", "dockge")   # restarted from UGOS: Dockge doesn't manage these (or itself)
 DRIVES = {"sda": "Disk 1", "sdb": "Disk 2", "nvme0": "NVMe"}   # the names Mission Control shows
 
 
-def _cond(cid, src, level, title, detail, app, since=None, urgent_after=None, live=True):
+def _cond(cid, src, level, title, detail, app, since=None, urgent_after=None, live=True, container=None):
     # live=False: still listed (recently seen) but not evidence that it is *still* happening,
-    # so it can never escalate on its own
+    # so it can never escalate on its own. container: the one a restart would help
     return {"id": cid, "src": src, "level": level, "title": title, "detail": detail, "app": app,
-            "since": since, "urgent_after": urgent_after, "live": live}
+            "since": since, "urgent_after": urgent_after, "live": live, "container": container}
 
 
 def _netwatch(nw, now, rules):
@@ -71,6 +76,12 @@ def _prom(p, now, rules):
         if t is not None and t > rules["hot_c"]:
             out.append(_cond(f"hot:{dev}", "prom", "normal", f"{_drive(dev)} is running hot",
                              f"{round(t)} °C. Check that the fan turns and nothing blocks the air.", "mission"))
+    if p.get("mem_free_pct") is not None and p["mem_free_pct"] < MEMORY_FREE_PCT:
+        name, used, container = p.get("mem_top") or (None, 0, None)
+        who = f" {name} uses the most: {used / 1e9:.1f} GB. Restarting it frees it." if name else ""
+        out.append(_cond("memory", "prom", "normal", "The NAS is running out of memory",
+                         f"{round(p['mem_free_pct'])}% left, so everything gets slow.{who}", "mission",
+                         urgent_after=MEMORY_URGENT_S, container=container))
     if p.get("free_ratio") is not None and p["free_ratio"] * 100 < rules["free_pct"]:
         out.append(_cond("space", "prom", "normal", "Free space low", f"{round(p['free_ratio'] * 100)}% left. Delete files you no longer need.", "ugos"))
     last, med = p.get("speed_last"), p.get("speed_median")
@@ -85,14 +96,41 @@ def _restarts(r, now, rules):
             for name, n in r.items() if n >= 3]
 
 
-def _missing(ab, now, rules):
-    return [_cond(f"missing:{m['show']} {m['episode']}", "ab", "normal", "Episode not downloaded",
-                  f"{m['show']} {m['episode']} is out but hasn't downloaded.", "qbittorrent")
-            for m in ab]
+def _stuck(downloads, now, rules):
+    out = []
+    for d in downloads:
+        if d.get("stalled") and d.get("idle_since") and now - d["idle_since"] > STUCK_S:
+            name = f"{d['show']} {d['ep']}".strip()
+            out.append(_cond(f"stuck:{name}", "qbt", "normal", "A download is stuck",
+                             f"{name} is at {int(d['progress'] * 100)}% and nobody is sending it. Look for another version.", "qbittorrent"))
+    return out
 
 
-RULES = {"netwatch": _netwatch, "kuma": _kuma, "prom": _prom, "restarts": _restarts, "ab_missing": _missing}
-SRC_OF_INPUT = {"netwatch": "netwatch", "kuma": "kuma", "prom": "prom", "restarts": "docker", "ab_missing": "ab"}
+def _backups(marks, now, rules):
+    out = []
+    for b in backups.view(marks, now):
+        if b["late"]:
+            days = int((now - b["last"]) / backups.DAY)
+            title = "Time to check the disks" if b["id"] == "disks" else f"{b['name']}: no backup for {days} days"
+            out.append(_cond(f"backup:{b['id']}", "backups", "normal", title, b["how"],
+                             "dockge" if b["id"] == "documents" else None))
+    return out
+
+
+RULES = {"netwatch": _netwatch, "kuma": _kuma, "prom": _prom, "restarts": _restarts, "stuck": _stuck, "backups": _backups}
+SRC_OF_INPUT = {"netwatch": "netwatch", "kuma": "kuma", "prom": "prom", "restarts": "docker", "stuck": "qbt", "backups": "backups"}
+
+
+def restartable(item, services):
+    """The id of the app a Restart button on this card would restart, or None. Never Home: it couldn't answer."""
+    if item["resolved"]:
+        return None
+    apps = [s for s in services if s["container"] and s["id"] != "home"]
+    kind, _, name = item["id"].partition(":")
+    if kind == "kuma-down":   # the monitor's name contains the app's: the longest match wins
+        hits = [s for s in apps if s["name"].lower() in name.lower()]
+        return max(hits, key=lambda s: len(s["name"]))["id"] if hits else None
+    return next((s["id"] for s in apps if s["container"] == item.get("container")), None)
 
 
 def conditions(inputs, now, rules=DEFAULT_RULES):
@@ -128,7 +166,7 @@ def evaluate(inputs, state, now, rules=DEFAULT_RULES):
             level = "urgent"
         if level == "urgent" and inc.get("level") == "normal":
             inc["dismissed"] = inc["acked"] = False   # escalated: a dismissal of the mild version doesn't count
-        inc.update(level=level, title=c["title"], detail=c["detail"], src=c["src"], app=c["app"])
+        inc.update(level=level, title=c["title"], detail=c["detail"], src=c["src"], app=c["app"], container=c["container"])
         if level == "urgent" and not inc["pushed"]:
             inc["pushed"] = True
             if now - last_push.get(cid, 0) >= PUSH_COOLDOWN and len(log) < PUSH_CAP_PER_HOUR:
@@ -158,7 +196,7 @@ def evaluate(inputs, state, now, rules=DEFAULT_RULES):
             del incidents[cid]
 
     items = [{"id": cid, "level": inc["level"], "title": inc["title"], "detail": inc["detail"], "app": inc["app"],
-              "since": inc["started"], "resolved": inc["resolved_at"] is not None, "acked": bool(inc.get("acked"))}
+              "container": inc.get("container"), "since": inc["started"], "resolved": inc["resolved_at"] is not None, "acked": bool(inc.get("acked"))}
              for cid, inc in incidents.items() if not inc["dismissed"]]
     # priority: active urgent, acknowledged urgent (banner), normal, then resolved; newest first within each
     items.sort(key=lambda i: (i["resolved"], LEVELS[i["level"]], i["acked"], -i["since"]))

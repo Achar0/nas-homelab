@@ -291,27 +291,51 @@ class Scan(Base):
 
     def test_gather_passes_the_same_listing_to_restarts(self):
         listing = [{"Id": "abc", "Names": ["/thing"], "State": "running"}]
-        real_get = server.get
-        self.addCleanup(setattr, server, "get", real_get)
-
-        def fake(url, *a, **kw):
-            if url.endswith("/containers/json?all=1"):
-                return json.dumps(listing).encode()
-            if url.endswith("/containers/abc/json"):
-                return b'{"RestartCount": 0}'
-            raise OSError("not available")
-        server.get = fake
+        self.no_network()
+        self.docker({"/containers/json?all=1": listing, "/containers/abc/json": {"RestartCount": 0}})
         inputs, _ = server.gather_inputs(1000)
         self.assertEqual(inputs["containers"], listing)
         self.assertEqual(inputs["restarts"], {"thing": 0})
 
-    def test_gather_with_docker_down(self):
-        real_get = server.get
-        self.addCleanup(setattr, server, "get", real_get)
-
-        def fake(*a, **kw):
+    def no_network(self):
+        def refuse(*a, **kw):
             raise OSError("not available")
-        server.get = fake
+        self.addCleanup(setattr, server, "get", server.get)
+        server.get = refuse
+
+    def docker(self, answers):
+        """Docker that knows only these paths; returns the list of what was asked."""
+        asked = []
+
+        def fake(method, path, timeout=10):
+            asked.append(path)
+            if path not in answers:
+                raise OSError("not available")
+            return json.dumps(answers[path]).encode()
+        self.addCleanup(setattr, server.docker, "request", server.docker.request)
+        server.docker.request = fake
+        self.addCleanup(server._restart_samples.clear)
+        server._restart_samples.clear()
+        return asked
+
+    def test_only_recent_containers_are_asked_about_again(self):
+        c = {"Id": "abc", "Names": ["/thing"], "State": "running", "Status": "Up 3 days (healthy)"}
+        detail = {"RestartCount": 7}
+        asked = self.docker({"/containers/abc/json": detail})
+        self.assertEqual(server.read_restarts(1000, [c]), {"thing": 0})   # the first look sets the baseline
+        self.assertEqual(server.read_restarts(1030, [c]), {"thing": 0})
+        self.assertEqual(len(asked), 1)
+        detail["RestartCount"] = 10
+        self.assertEqual(server.read_restarts(1060, [{**c, "Status": "Up 4 seconds"}]), {"thing": 3})
+        self.assertEqual(len(asked), 2)
+        for status in ("Up 10 minutes", "Up About a minute", "Up Less than a second", "Restarting (1) 2 seconds ago", "Exited (0) 3 hours ago"):
+            self.assertIsNone(server._LONG_UP.match(status), status)
+        for status in ("Up 11 minutes", "Up 59 minutes", "Up About an hour", "Up 2 hours", "Up 16 days (healthy)", "Up 3 months"):
+            self.assertTrue(server._LONG_UP.match(status), status)
+
+    def test_gather_with_docker_down(self):
+        self.no_network()
+        self.docker({})
         inputs, down = server.gather_inputs(1000)
         self.assertIsNone(inputs["containers"])
         self.assertIsNone(inputs["restarts"])

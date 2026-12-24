@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import attention  # noqa: E402
 
 NOW = 1_800_000_000
-EMPTY = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "ab_missing": None}
+EMPTY = {"netwatch": None, "kuma": None, "prom": None, "restarts": None, "stuck": None, "backups": None}
 
 
 def run(inputs, state=None, now=NOW, rules=attention.DEFAULT_RULES):
@@ -184,7 +184,7 @@ class Prom(unittest.TestCase):
         self.assertEqual(by_id(items, "hot:sda")["level"], "normal")
 
     def test_all_fine_is_quiet(self):
-        items, urgent, pushes, _ = run({"prom": PROM_OK, "kuma": {"AdGuard": 1}, "netwatch": nw(), "restarts": {}, "ab_missing": []})
+        items, urgent, pushes, _ = run({"prom": PROM_OK, "kuma": {"AdGuard": 1}, "netwatch": nw(), "restarts": {}, "stuck": [], "backups": {}})
         self.assertEqual((items, urgent, pushes), ([], None, []))
 
 
@@ -193,9 +193,69 @@ class Other(unittest.TestCase):
         _, urgent, _, _ = run({"restarts": {"adguardhome": 3, "glances": 1}})
         self.assertEqual(urgent["id"], "restarts:adguardhome")
 
-    def test_ab_missing_normal(self):
-        items, _, _, _ = run({"ab_missing": [{"show": "Frieren", "episode": "S02E06", "seen_at": NOW - 7 * 3600}]})
-        self.assertEqual(by_id(items, "missing:Frieren S02E06")["level"], "normal")
+    def download(self, **kw):
+        return {"show": "Frieren", "ep": "S02E06", "progress": 0.42, "stalled": True, "idle_since": NOW - 13 * 3600, **kw}
+
+    def test_stuck_download_after_12_hours(self):
+        items, _, pushes, _ = run({"stuck": [self.download()]})
+        self.assertEqual(by_id(items, "stuck:Frieren S02E06")["level"], "normal")
+        self.assertIn("42%", items[0]["detail"])
+        self.assertEqual(pushes, [])
+        for fine in (self.download(idle_since=NOW - 11 * 3600), self.download(stalled=False), self.download(idle_since=None)):
+            self.assertEqual(run({"stuck": [fine]})[0], [])
+
+    def test_late_backups(self):
+        marks = {"iphone": NOW - 9 * 86400, "pc": NOW - 6 * 86400, "documents": NOW - 4 * 86400, "disks": NOW - 101 * 86400}
+        items, urgent, pushes, _ = run({"backups": marks})
+        self.assertEqual({i["title"] for i in items}, {"iPhone: no backup for 9 days", "Documents: no backup for 4 days", "Time to check the disks"})
+        self.assertIsNone(urgent)
+        self.assertEqual(pushes, [])
+        items, _, _, _ = run({"backups": {}})   # never set up: nothing to say
+        self.assertEqual(items, [])
+
+
+class Memory(unittest.TestCase):
+    LOW = {"prom": {**PROM_OK, "mem_free_pct": 4.8, "mem_top": ("qBittorrent", 3.645e9, "qbittorrent-app-1")}}
+
+    def test_low_memory_names_the_biggest_app(self):
+        items, urgent, _, _ = run(self.LOW)
+        self.assertEqual(items[0]["title"], "The NAS is running out of memory")
+        self.assertIn("5% left", items[0]["detail"])
+        self.assertIn("qBittorrent uses the most: 3.6 GB", items[0]["detail"])
+        self.assertIsNone(urgent)   # a short peak is not an emergency
+
+    def test_urgent_after_two_minutes(self):
+        state = {}
+        run(self.LOW, state, NOW)
+        _, urgent, pushes, _ = run(self.LOW, state, NOW + 120)
+        self.assertEqual(urgent["id"], "memory")
+        self.assertEqual(len(pushes), 1)
+
+    def test_normal_use_is_quiet_and_an_unknown_app_is_fine(self):
+        self.assertEqual(run({"prom": {**PROM_OK, "mem_free_pct": 23.6}})[0], [])
+        self.assertNotIn("uses the most", run({"prom": {**PROM_OK, "mem_free_pct": 5, "mem_top": None}})[0][0]["detail"])
+
+
+class Restartable(unittest.TestCase):
+    SERVICES = [{"id": i, "name": n, "container": c} for i, n, c in (
+        ("home", "Home", "home-3001"), ("mission", "Mission Control", "mc-web-8800"), ("adguard", "AdGuard", "adguardhome-8080"),
+        ("qbittorrent", "qBittorrent", "qbittorrent-app-1"), ("ugos", "UGOS", None))]
+
+    def ask(self, cid, resolved=False, container=None):
+        return attention.restartable({"id": cid, "resolved": resolved, "container": container}, self.SERVICES)
+
+    def test_the_monitor_name_leads_to_the_app(self):
+        self.assertEqual(self.ask("kuma-down:DNS (AdGuard)"), "adguard")
+        self.assertEqual(self.ask("kuma-down:Mission Control"), "mission")
+        self.assertEqual(self.ask("memory", container="qbittorrent-app-1"), "qbittorrent")
+
+    def test_nothing_to_restart(self):
+        self.assertIsNone(self.ask("kuma-down:Home"))        # it couldn't answer
+        self.assertIsNone(self.ask("kuma-down:Theater"))
+        self.assertIsNone(self.ask("kuma-down:UGOS"))
+        self.assertIsNone(self.ask("kuma-down:AdGuard", resolved=True))
+        self.assertIsNone(self.ask("space"))
+        self.assertIsNone(self.ask("memory"))
 
 
 class Lifecycle(unittest.TestCase):

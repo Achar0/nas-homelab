@@ -420,7 +420,7 @@ class SafeNextHttps(unittest.TestCase):
             os.environ["NAS_TS_NAME"] = self.saved
 
     def test_accepts_our_https_ports(self):
-        for port in (3443, 8843, 8793):
+        for port in (3443, 8843, 8793, 8883, 5003):
             url = f"https://{TS}:{port}/x"
             self.assertEqual(auth.safe_next(url, TS), url)
 

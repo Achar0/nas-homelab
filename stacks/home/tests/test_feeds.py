@@ -47,6 +47,11 @@ class Parse(unittest.TestCase):
 class Clean(unittest.TestCase):
     def test_html_stripped(self):
         self.assertEqual(feeds.clean("<p>A &amp; B<img src=x></p>"), "A & B")
+        self.assertEqual(feeds.clean("&lt;p&gt;Twice &amp;amp; escaped&lt;/p&gt;"), "Twice & escaped")
+
+    def test_text_about_code_is_decoded_once(self):
+        self.assertEqual(feeds.clean("if a &lt; b &amp;&amp; c"), "if a < b && c")
+        self.assertEqual(feeds.clean("<p>Write &amp;lt; for a smaller-than sign</p>"), "Write &lt; for a smaller-than sign")
         self.assertEqual(feeds.clean("<script>alert(1)</script>Hi"), "Hi")
 
     def test_long_summary_cut(self):

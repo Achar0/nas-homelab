@@ -51,6 +51,8 @@ def build(torrents, now):
             stalled, paused = t["state"] in STALLED, t["state"] in PAUSED
             downloading.append({"show": show, "ep": ep, "progress": round(t["progress"], 3),
                                 "eta": None if stalled or paused or t.get("eta", 0) >= 8640000 else t["eta"],
-                                "stalled": stalled, "paused": paused, "known": _known(ep)})
+                                "stalled": stalled, "paused": paused, "known": _known(ep),
+                                # -1 or 0 when nothing ever came: then from when it was added
+                                "idle_since": max(t.get("last_activity", 0), t.get("added_on", 0)) or None})
     arrived.sort(key=lambda a: -a["at"])
     return {"arrived": arrived[:12], "downloading": downloading}

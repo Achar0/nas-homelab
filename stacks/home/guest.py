@@ -14,6 +14,7 @@ UNKNOWN = {"state": "unknown", "title": "Status unavailable", "detail": ""}
 STORAGE = "Storage needs attention"
 BROKEN = "Something isn't working right now"
 SLOW = "Internet is slow right now"
+BUSY = "The NAS is very busy right now"
 
 # Uptime Kuma monitor name (lowercase, matched as a substring; first match wins) -> plain name
 PLAIN_NAMES = (("adguard", "Ad blocking"), ("qbittorrent", "Downloading"), ("autobangumi", "Episode tracking"),
@@ -31,6 +32,7 @@ DEMO = {   # ?demo=<key>: previews only, never stored or pushed
     "storage": _warn(STORAGE),
     "restart": _warn(BROKEN),
     "slow": _warn(SLOW),
+    "busy": _warn(BUSY),
     "many": _warn(STORAGE, "and 2 more"),
     "unknown": UNKNOWN,
 }
@@ -50,6 +52,8 @@ def _rank(cid):
         return 1, _plain_name(rest)
     if kind == "restarts":
         return 2, BROKEN
+    if kind == "memory":
+        return 2, BUSY
     if kind in ("hot", "space"):
         return 3, STORAGE
     return 4, SLOW   # speed
@@ -67,7 +71,7 @@ def _source_unreadable(inputs):
 def status(inputs, now, updated, rules=attention.DEFAULT_RULES):
     if inputs is None or now - updated > STALE_S:
         return UNKNOWN
-    readable = {k: inputs.get(k) for k in REQUIRED_SOURCES}   # no Netwatch, no episode rule
+    readable = {k: inputs.get(k) for k in REQUIRED_SOURCES}   # no Netwatch, no downloads, no backups
     active, _ = attention.conditions(readable, now, rules)
     if active:
         ranked = sorted(_rank(cid) for cid in active)
@@ -79,7 +83,7 @@ def status(inputs, now, updated, rules=attention.DEFAULT_RULES):
 def downloads(data):
     """Recognised episodes by name; everything else only as a count."""
     def known(items):
-        return [{k: v for k, v in x.items() if k != "known"} for x in items if x.get("known")]
+        return [{k: v for k, v in x.items() if k not in ("known", "idle_since")} for x in items if x.get("known")]
     arrived, downloading = data.get("arrived", []), data.get("downloading", [])
     other = sum(1 for x in arrived + downloading if not x.get("known"))
     return {"arrived": known(arrived), "downloading": known(downloading), "other": other}
@@ -94,7 +98,7 @@ def summary(inputs, arrivals_data, now, updated, rules=attention.DEFAULT_RULES):
 # ---------- TV page (/tv): Chinese first, a small English line underneath ----------
 
 TV_EPISODES = 3
-ZH_TITLES = {STORAGE: "存储需要检查", BROKEN: "有些服务出了问题", SLOW: "网络有点慢"}
+ZH_TITLES = {STORAGE: "存储需要检查", BROKEN: "有些服务出了问题", SLOW: "网络有点慢", BUSY: "NAS 现在很忙，会有点慢"}
 ZH_NAMES = {"Ad blocking": "广告拦截", "Downloading": "下载", "Episode tracking": "追剧更新", "Speed test": "测速",
             "Monitoring": "监控", "Remote access": "远程访问", "The media library": "影音库", "The document archive": "文档库",
             "The home page": "主页",
