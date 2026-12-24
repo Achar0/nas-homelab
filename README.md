@@ -297,8 +297,9 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 **Owner's page layout.** Desktop fits one screen; phones stack and scroll.
 
 - **Header:** greeting, date and time, **Open or search** and **Settings** (logging out is in Settings → Account).
-- **Open or search** (`/` or Ctrl+K, [`quick.js`](stacks/home/static/admin/quick.js)): type part of a name or a word for what you want ("password", "internet", Italian words too) and press Enter. It finds apps, Settings pages and the TV channels; the last row searches the text of the documents in Paperless.
+- **Open or search** (`/` or Ctrl+K, [`quick.js`](stacks/home/static/admin/quick.js)): type part of a name or a word for what you want ("password", "internet", Italian words too) and press Enter. It finds every app, in the dock or not, Settings pages and the TV channels, and can restart an app; the last row searches the text of the documents in Paperless.
 - **Alerts:** one card each, in priority order: urgent, urgent but seen (stays red while the problem lasts), warning, solved. With nothing to report it is one line, "Everything is working"; if a source can't be read, the line names it instead of claiming all is well.
+  - While the disks are being checked, synced or rebuilt, the same line says so and until about when. It takes most of a day and you can hear them.
   - A card says what happened, what to do, and has one button to the app where it is fixed: Dockge for our own apps, UGOS for disks, space and the apps installed from UGOS.
   - **Hide** takes it away, with 6 seconds to undo. Hidden alerts are stored on the NAS, so they are hidden on every device.
 - **News:** two large cards at a time (one on phones). The arrows, the ← → keys or a swipe turn the page; Alt/Ctrl/Shift+arrows are left to the browser.
@@ -310,7 +311,7 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 
 **Settings** (`/admin/settings`, behind the admin login). Design: [`docs/superpowers/specs/2026-11-07-admin-settings-design.md`](docs/superpowers/specs/2026-11-07-admin-settings-design.md). Every change saves at once; anything that removes something asks first.
 
-- **Apps:** one switch per app for the dock (shared with Mission Control). **Change order** shows only the dock, with rows to drag or move with arrows. A new container appears under "New on the NAS" with **Add to dock**; if Docker doesn't make its port clear, the row asks. One whose container is gone leaves the list by itself. **Ignore** moves it to a closed "Ignored" list, from which it can be brought back. Apps with their own settings link to them.
+- **Apps:** one switch per app for the dock (shared with Mission Control). **Change order** shows only the dock, with rows to drag or move with arrows. A new container appears under "New on the NAS" with **Add to dock**; if Docker doesn't make its port clear, the row asks. One without a page, like a bot, is added without a port: it isn't in the dock, but it can be found and restarted like the others. One whose container is gone leaves the list by itself. **Ignore** moves it to a closed "Ignored" list, from which it can be brought back. Apps with their own settings link to them.
 - **Alerts:** the numbers in the table below, and phone notifications on or off. The switch covers Home and Netwatch; Uptime Kuma has its own notification settings.
 - **Numbers:** which numbers Home and Mission Control show, and in what order.
 - **News:** switch sources on or off, add one by address + topic + language (the NAS test-fetches it first), or remove it.
@@ -351,9 +352,11 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
   - Long polling: Home asks Telegram for messages, so no port is open.
   - A restart needs a second tap within 2 minutes, and never touches Home itself.
   - Telegram can read what the bot writes, so it never mentions documents or the NAS's addresses. Names of downloads and problems do appear.
+  - `/status` and the morning summary also say when the disks are busy with a check, and until about when.
   - Token and chat in `data/telegram.json`, readable only by the app's own user, and never shown or logged.
 - **Restart:** `POST /api/apps/<id>/restart` (login, JSON and same-origin only), from the card or by typing the app's name in "Open or search". Never Home itself.
 - **Backups:** Home only reads the time of the files in `/volume1/docker/backup-marks/`, which each job touches after a success: `pc` (the laptop's daily restic), `documents` (Paperless' export), `disks` (the monthly disk check). The iPhone's is `iphone-backup/data/last_success`. A new job needs one line in [`backups.py`](stacks/home/backups.py) and a `touch` at its end.
+- **Busy disks:** Home reads what the RAID is doing from `/sys/block/md1/md`. A hard disk gets slower toward its end (measured here: 45 % of its first speed), so the time left counts that: with the current speed alone, a check that lasts 10 hours seemed to end 3 hours too early. It is measured on all the time Home has seen, so a short slowdown doesn't move it. The first part of the monthly check, when btrfs reads every file, can't be seen from here.
 - **Updates:** once a day Home asks the image registries and GitHub if something newer exists ([`updates.py`](stacks/home/updates.py)). It downloads nothing; Settings → Apps lists them with a link to the stack in Dockge.
 - **Previews:** `?demo=urgent` shows the takeover and `?demo=many` shows four sample alert cards, without storing or pushing anything. Headless screenshots also need `?static`.
 - **Push limits:** one push per incident, the same problem at most once an hour, at most 10 urgent pushes an hour. An attack must still be live on polls ≥ 3 min apart to escalate (a single sighting never takes over).
@@ -576,6 +579,9 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 - **One login for every app:** each app now has an HTTPS address that opens with Home's login, and Home's links use it. Dockge and Glances are no longer reachable any other way.
 - **qBittorrent froze the NAS** at 14:27 (memory down to 5 %, every page timing out). At each start or network change it announced its 43 torrents from all 23 Docker addresses, about 51,000 requests at once. It now uses only `eth0`, with a memory cap: 61 MB after a restart instead of 3.6 GB.
 - **Memory limits and log rotation** on every container.
+- **Home, two questions that had no answer:**
+  - *"Why have the disks been noisy for hours?"* The status line, the bot's `/status` and the morning summary say that the disks are being checked, and until about when.
+  - *"Where is my bot?"* An app without a page can now be added in Settings → Apps: it is listed, "Open or search" finds it, and both the page and the Telegram bot can restart it. The search also finds the apps that aren't in the dock.
 - **Home** (#10, #11, #32):
   - New alerts: memory running out, an app that stopped or isn't well, a stuck download, a late backup.
   - **Restart** an app from its alert or from "Open or search".

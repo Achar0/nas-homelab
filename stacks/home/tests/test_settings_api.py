@@ -407,6 +407,26 @@ class Services(ServicesBase):
         s = self.service(sid)
         self.assertEqual((s["on_dock"], s["state"]), (True, "known"))
 
+    def test_adding_an_app_with_a_page_puts_it_in_the_dock(self):
+        sid = self.new_container()
+        self.assertEqual(self.post(f"/api/settings/services/{sid}/add")[0], 200)
+        s = self.service(sid)
+        self.assertEqual((s["on_dock"], s["state"]), (True, "known"))
+
+    def test_an_app_without_a_page_is_still_one_of_yours(self):
+        sid = self.new_container("some-bot")
+        self.assertNotIn(sid, [i for i, _ in server.restartable_apps()])
+        self.assertEqual(self.post(f"/api/settings/services/{sid}/add")[0], 200)
+        s = self.service(sid)
+        self.assertEqual((s["on_dock"], s["state"], s["port"]), (False, "known", None))
+        self.assertIn((sid, "Some Bot"), server.restartable_apps())   # the Telegram bot knows it too
+
+    def test_an_ignored_app_can_be_added_later(self):
+        sid = self.new_container("some-bot")
+        self.post(f"/api/settings/services/{sid}/ignore")
+        self.assertEqual(self.post(f"/api/settings/services/{sid}/add")[0], 200)
+        self.assertEqual(self.service(sid)["state"], "known")
+
     def test_typing_a_port_keeps_it_under_new(self):
         sid = self.new_container("thing")
         self.set(sid, port=9000)
@@ -486,6 +506,23 @@ class Layout(ServicesBase):
                                            "about": settings.ABOUT["home"]})
         self.assertNotIn("firefox", [d["id"] for d in data["dock"]])
         self.assertIs(data["push"], True)
+
+    def test_search_knows_the_apps_outside_the_dock(self):
+        sid = self.new_container("some-bot")
+        others = lambda: {x["id"]: x for x in self.req("GET", "/api/layout")[1]["others"]}  # noqa: E731
+        self.assertEqual(list(others()), ["firefox"])          # a new one is not yours yet
+        self.post(f"/api/settings/services/{sid}/add")
+        self.assertEqual(others()["firefox"]["port"], 5888)
+        self.assertIsNone(others()[sid]["port"])
+        self.assertNotIn("others", self.req("GET", "/api/internal/layout", login=False)[1])
+
+    def test_attention_says_what_keeps_the_disks_busy(self):
+        self.addCleanup(server.LATEST.update, inputs=server.LATEST["inputs"])
+        server.LATEST["inputs"] = {"prom": {"raid_work": {"work": "check", "done": 0.5, "ends": None}}}
+        self.assertEqual(self.req("GET", "/api/attention")[1]["disks"], "Checking the disks")
+        for inputs in (None, {"prom": None}, {"prom": {"raid_work": None}}):
+            server.LATEST["inputs"] = inputs
+            self.assertIsNone(self.req("GET", "/api/attention")[1]["disks"])
 
     def test_every_built_in_app_says_what_it_is_for(self):
         rows = self.req("GET", "/api/settings")[1]["services"]

@@ -80,13 +80,18 @@ async function loadPasskeys() {
   else passkeyState = r?.status === 404 ? "insecure" : "error";   // 404 = not the HTTPS name
 }
 
-// Save, then redraw from what the server really has, so a refused change goes back by itself
-async function save(path, body) {
-  const r = await post(path, body);
-  if (!r.ok && r.status !== 401) toast(r.data.error || "That couldn't be saved.", true);
-  await load();
-  render();
-  return r.ok;
+// Save, then redraw from what the server really has, so a refused change goes back by itself.
+// One at a time: a port typed just before pressing Add has to be there when Add arrives.
+let saving = Promise.resolve();
+function save(path, body) {
+  const now = async () => {
+    const r = await post(path, body);
+    if (!r.ok && r.status !== 401) toast(r.data.error || "That couldn't be saved.", true);
+    await load();
+    render();
+    return r.ok;
+  };
+  return (saving = saving.then(now, now));
 }
 
 // ---------- small pieces ----------
@@ -188,7 +193,7 @@ function drawTelegram() {
 }
 
 // What an app is for; for one Docker brought in, the name and port it has there
-const describe = (s) => s.about || [s.container, s.port && !s.container?.endsWith(`-${s.port}`) ? `port ${s.port}` : ""].filter(Boolean).join(" · ");
+const describe = (s) => s.about || [s.container, !s.port ? "no page" : s.container?.endsWith(`-${s.port}`) ? "" : `port ${s.port}`].filter(Boolean).join(" · ");
 const stopped = (s) => (s.running ? "" : ' · <span class="off-label">not running</span>');
 
 function portControl(s) {
@@ -206,15 +211,18 @@ function schemeControl(s) {
     ${["http", "https"].map((x) => `<option${x === s.scheme ? " selected" : ""}>${x}</option>`).join("")}</select>`;
 }
 
-// Something Docker started that isn't in the dock yet: one button to add it, one to put it aside
+const addLabel = (port) => (port ? "Add to dock" : "Add");
+
+// Something Docker started that you haven't looked at yet: one button to add it, one to put it aside.
+// Without a page (a bot, a helper) it is only listed among your apps.
 function newRow(s, ignored = false) {
   const pick = s.port_options.length ? portControl(s) : s.port ? "" : portControl(s);
   return `<div class="row">${icon(s)}
-    <div class="grow">${esc(s.name)}<small>${s.port ? esc(describe(s)) : `${esc(s.container)} · which port is its page on?`}${stopped(s)}</small></div>
+    <div class="grow">${esc(s.name)}<small>${s.port ? esc(describe(s)) : `${esc(s.container)} · ${s.port_options.length ? "which port is its page on?" : "if it has a page, enter its port"}`}${stopped(s)}</small></div>
     <span class="acts">${pick}
     ${s.running ? "" : `<button class="quiet-btn soft" data-act="remove" data-id="${esc(s.id)}">Remove</button>`}
     ${ignored ? "" : `<button class="quiet-btn soft" data-act="ignore" data-id="${esc(s.id)}">Ignore</button>`}
-    <button class="btn" data-act="add-app" data-id="${esc(s.id)}"${s.port ? "" : " disabled"}>Add to dock</button></span>
+    <button class="btn" data-act="add-app" data-id="${esc(s.id)}">${addLabel(s.port)}</button></span>
   </div>`;
 }
 
@@ -398,8 +406,9 @@ const ACTIONS = {
   edit: (b) => { editing = editing === b.dataset.id ? null : b.dataset.id; render(); },
   logout: async () => { await fetch("/api/logout", { method: "POST" }).catch(() => {}); location.href = "/"; },
   "add-app": async (b) => {
-    const { name } = S.services.find((s) => s.id === b.dataset.id);
-    if (await save(`/api/settings/services/${encodeURIComponent(b.dataset.id)}`, { on_dock: true })) toast(`${name} is in the dock.`);
+    if (!await save(`/api/settings/services/${encodeURIComponent(b.dataset.id)}/add`)) return;
+    const { name, on_dock } = S.services.find((s) => s.id === b.dataset.id);
+    toast(on_dock ? `${name} is in the dock.` : `${name} is one of your apps now.`);
   },
   push: (b) => save("/api/settings/alerts", { push: b.getAttribute("aria-checked") !== "true" }),
   step: (b) => save("/api/settings/alerts", { [b.dataset.k]: Number(b.dataset.v) }),
@@ -439,6 +448,12 @@ pane.addEventListener("change", (e) => {
     else if (/^\d+$/.test(el.value)) save(url, { port: Number(el.value) });
     else { toast("A port is a number from 1 to 65535.", true); render(); }
   }
+});
+
+// The button says what it will do while a port is being typed
+pane.addEventListener("input", (e) => {
+  const add = e.target.dataset.act === "port" && e.target.closest(".row").querySelector('[data-act="add-app"]');
+  if (add) add.textContent = addLabel(e.target.value);
 });
 
 pane.addEventListener("submit", async (e) => {

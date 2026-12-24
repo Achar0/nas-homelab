@@ -18,6 +18,7 @@ import base64
 import http.client
 import http.cookiejar
 import json
+import math
 import os
 import re
 import socket
@@ -210,17 +211,53 @@ def read_mem_top():
 
 
 RAID = E("RAID_STATE", "/sys/block/md1/md")   # what the monthly check found (scripts/nas-check.sh)
+RAID_WORK = ("check", "repair", "resync", "recover", "reshape")
+SLOWDOWN = 0.55   # a hard disk reads its end at 45% of the speed of its start: measured on these two, 24 Dec 2026
+
+
+def read_raid(name):
+    with open(os.path.join(RAID, name)) as f:
+        return f.read().strip()
 
 
 def raid_differs():
     """Sectors that aren't the same on both disks. None while they are being compared, or if that can't be read."""
-    def read(name):
-        with open(os.path.join(RAID, name)) as f:
-            return f.read().strip()
     try:
-        return int(read("mismatch_cnt")) if read("sync_action") == "idle" and read("last_sync_action") == "check" else None
+        return int(read_raid("mismatch_cnt")) if read_raid("sync_action") == "idle" and read_raid("last_sync_action") == "check" else None
     except (OSError, ValueError):
         return None
+
+
+RAID_SEEN = {}   # the first reading of the job that runs now: {"work", "at", "done"}
+
+
+def raid_work(now):
+    """What keeps the disks busy for hours: {"work", "done": 0 to 1, "ends": time or None}. None if nothing does."""
+    try:
+        work = read_raid("sync_action")
+        done, total = (int(x) for x in read_raid("sync_completed").split("/"))   # sectors of 512 bytes
+        done /= total
+    except (OSError, ValueError, ZeroDivisionError):
+        work = None
+    if work not in RAID_WORK:
+        RAID_SEEN.clear()
+        return None
+    if RAID_SEEN.get("work") != work or done < RAID_SEEN["done"]:
+        RAID_SEEN.update(work=work, at=now, done=done)
+
+    def way(a, b):
+        """How long from a to b, in units: the speed falls in a straight line, so this is the area under 1/speed."""
+        return math.log((1 - SLOWDOWN * a) / (1 - SLOWDOWN * b))
+    try:
+        took = now - RAID_SEEN["at"]
+        if took >= 1800 and done > RAID_SEEN["done"]:   # measured on all the time seen: a short slowdown changes little
+            unit = took / way(RAID_SEEN["done"], done)
+        else:   # KB/s now -> sectors/s
+            unit = total * (1 - SLOWDOWN * done) / (int(read_raid("sync_speed")) * 2 * SLOWDOWN)
+        ends = now + unit * way(done, 1)
+    except (OSError, ValueError, ZeroDivisionError):
+        ends = None
+    return {"work": work, "done": done, "ends": ends}
 
 
 def read_prom():
@@ -230,6 +267,7 @@ def read_prom():
         "smart_status": prom_by("smartctl_device_smart_status", "device"),
         "disk_errors": prom_one("sum(node_btrfs_device_errors_total)"),
         "raid_differs": raid_differs(),
+        "raid_work": raid_work(time.time()),
         "drive_temp": prom_by('smartctl_device_temperature{temperature_type="current"}', "device"),
         "free_ratio": prom_one('node_filesystem_avail_bytes{mountpoint="/volume1"} / node_filesystem_size_bytes{mountpoint="/volume1"}'),
         "free_bytes": prom_one('node_filesystem_avail_bytes{mountpoint="/volume1"}'),
@@ -847,7 +885,7 @@ def pending_updates():
 
 def say_status():
     cpu = prom_one('100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[2m])))')
-    return report.status(LATEST["attention"], (LATEST["inputs"] or {}).get("prom"), cpu, pending_updates())
+    return report.status(LATEST["attention"], (LATEST["inputs"] or {}).get("prom"), cpu, pending_updates(), time.time())
 
 
 def say_services():
@@ -887,7 +925,7 @@ def say_backups():
 
 def say_morning():
     now = time.time()
-    return report.morning(LATEST["attention"], LATEST["arrivals"], weather.fresh(LATEST["weather"], now), now)
+    return report.morning(LATEST["attention"], LATEST["arrivals"], weather.fresh(LATEST["weather"], now), now, (LATEST["inputs"] or {}).get("prom"))
 
 
 BOT = telegram.Bot(TELEGRAM_PATH, {
@@ -916,12 +954,20 @@ def loop(fn, every):
 
 
 # ---------- HTTP ----------
+def _app_view(x):
+    return {**{k: x[k] for k in ("id", "name", "icon", "mono", "port", "scheme")}, "about": settings.ABOUT.get(x["id"], "")}
+
+
 def layout_view():
     """What the pages need to draw docks, rails and cards. Mission Control gets this without a login: keep it minimal."""
     s = STORE.get()
-    fields = ("id", "name", "icon", "mono", "port", "scheme")
-    return {"dock": [{**{k: x[k] for k in fields}, "about": settings.ABOUT.get(x["id"], "")} for x in s["services"] if x["on_dock"]],
+    return {"dock": [_app_view(x) for x in s["services"] if x["on_dock"]],
             "rail": s["rail"], "cards": s["cards"], "push": s["alerts"]["push"]}
+
+
+def other_apps():
+    """Your apps that aren't in the dock, for the search on Home. One without a port has no page to open."""
+    return [_app_view(x) for x in STORE.get()["services"] if x["state"] == "known" and not x["on_dock"]]
 
 
 def prom_target(path, qs):
@@ -1155,7 +1201,7 @@ class Handler(SimpleHTTPRequestHandler):
             if self.translate_path(self.path) == ADMIN_STATIC and not path.endswith("/"):
                 return self.redirect("/admin/")
         if path == "/api/layout":
-            return self.json(layout_view())
+            return self.json({**layout_view(), "others": other_apps()})
         if path == "/api/settings":
             view = STORE.get()
             del view["known_containers"]
@@ -1170,7 +1216,8 @@ class Handler(SimpleHTTPRequestHandler):
                 data = {**data, "items": DEMO_MANY + data["items"], "urgent": None}
             services = STORE.get()["services"]
             data["items"] = [{**i, "restart": attention.restartable(i, services)} for i in data["items"]]
-            return self.json({**data, "updates": pending_updates()})
+            work = ((LATEST["inputs"] or {}).get("prom") or {}).get("raid_work")
+            return self.json({**data, "updates": pending_updates(), "disks": report.disks(work, time.time())})
         if path == "/api/backups":
             return self.json({"items": backups.view(backups.read(BACKUP_MARKS), time.time())})
         if path == "/api/updates":
@@ -1480,6 +1527,8 @@ class Handler(SimpleHTTPRequestHandler):
         row = next((x for x in STORE.get()["services"] if x["id"] == sid), None)
         if row is None:
             return self.send_error(404)
+        if action == ["add"]:   # without a page it can't be in the dock, but it is still one of the owner's apps
+            return self.save(lambda s: _edit_service(s, sid, state="known", on_dock=row["port"] is not None))
         if action == ["ignore"]:
             if row["state"] != "new":
                 return self.json({"error": "Only a new service can be ignored."}, 400)

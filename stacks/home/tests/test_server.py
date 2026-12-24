@@ -26,22 +26,60 @@ class Proxy(unittest.TestCase):
         self.assertIsNone(server.prom_target("/api/prom/admin/tsdb/delete_series", ""))
 
 
-class RaidDiffers(unittest.TestCase):
-    def read(self, **files):
+class Raid(unittest.TestCase):
+    def read(self, ask, **files):
         with tempfile.TemporaryDirectory() as d:
             for name, text in files.items():
                 with open(os.path.join(d, name), "w") as f:
                     f.write(text + "\n")
             self.addCleanup(setattr, server, "RAID", server.RAID)
             server.RAID = d
-            return server.raid_differs()
+            return ask()
 
     def test_only_a_finished_check_counts(self):
         done = {"sync_action": "idle", "last_sync_action": "check", "mismatch_cnt": "128"}
-        self.assertEqual(self.read(**done), 128)
-        self.assertIsNone(self.read(**{**done, "sync_action": "check"}))
-        self.assertIsNone(self.read(**{**done, "last_sync_action": "resync"}))
-        self.assertIsNone(self.read())
+        self.assertEqual(self.read(server.raid_differs, **done), 128)
+        self.assertIsNone(self.read(server.raid_differs, **{**done, "sync_action": "check"}))
+        self.assertIsNone(self.read(server.raid_differs, **{**done, "last_sync_action": "resync"}))
+        self.assertIsNone(self.read(server.raid_differs))
+
+    def setUp(self):
+        server.RAID_SEEN.clear()
+
+    def work(self, action="check", completed="6535498496 / 7781771264", speed="92898", now=0):
+        return self.read(lambda: server.raid_work(now), sync_action=action, sync_completed=completed, sync_speed=speed)
+
+    def test_the_end_counts_that_disks_get_slower(self):
+        # The check of 24 December 2026, with its real numbers. At 16:27 it read 150 MB/s and at this speed it
+        # would have ended at 22:49. It had read 84% at 23:27, at 91 MB/s. Both readings must give about 01:30.
+        early, late = self.work(completed="747050041 / 7781771264", speed="153600"), self.work()
+        self.assertAlmostEqual(early["ends"] / 3600, 9, delta=0.25)
+        self.assertAlmostEqual(late["ends"] / 3600, 2, delta=0.25)
+        self.assertEqual((late["work"], round(late["done"], 2)), ("check", 0.84))
+
+    def test_a_short_slowdown_does_not_move_the_end(self):
+        # The same check, as Prometheus recorded it: 3.4% at 15:57, 36.3% at 18:27. It was about to end at 01:30.
+        done = lambda x: f"{round(7781771264 * x)} / 7781771264"  # noqa: E731
+        first, later = 15.95 * 3600, 18.45 * 3600
+        self.work(completed=done(0.034), now=first)
+        for speed in ("135000", "50000", "250000"):   # something else used the disks for a minute, or stopped
+            self.assertAlmostEqual(self.work(completed=done(0.363), speed=speed, now=later)["ends"] / 3600, 25.5, delta=0.25)
+        # another job starts from zero: what was measured on the last one doesn't count
+        self.assertAlmostEqual(self.work(completed=done(0.01), speed="153600", now=later)["ends"] / 3600, 18.45 + 10, delta=0.5)
+
+    def test_every_job_that_keeps_the_disks_busy_counts(self):
+        for action in ("check", "repair", "resync", "recover", "reshape"):
+            self.assertEqual(self.work(action)["work"], action)
+        for action in ("idle", "frozen", ""):
+            self.assertIsNone(self.work(action))
+
+    def test_what_cannot_be_read_is_not_guessed(self):
+        self.assertIsNone(self.read(lambda: server.raid_work(0)))
+        self.assertIsNone(self.work(completed="none"))
+        self.assertIsNone(self.work(completed="delayed"))
+        self.assertIsNone(self.work(completed="0 / 0"))
+        self.assertIsNone(self.work(speed="0")["ends"])      # just started
+        self.assertIsNone(self.work(speed="none")["ends"])
 
 
 class Tick(unittest.TestCase):
