@@ -3,6 +3,8 @@ services:
     image: ghcr.io/estrellaxd/auto_bangumi:latest
     container_name: autobangumi-7892
     restart: unless-stopped
+    mem_limit: 512m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: bridge
     ports:
       - "7892:7892"

@@ -5,6 +5,7 @@ services:
     image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
     container_name: paperless-8010
     restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     depends_on:
       - broker
     ports:
@@ -53,6 +54,7 @@ services:
     image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
     container_name: paperless-exporter
     restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     depends_on:
       - webserver
     env_file: .env
@@ -78,6 +80,7 @@ services:
     image: valkey/valkey:9-alpine
     container_name: paperless-broker
     restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     volumes:
       - ./broker:/data
     mem_limit: 128m

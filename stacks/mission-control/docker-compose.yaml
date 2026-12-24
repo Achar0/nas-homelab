@@ -5,6 +5,8 @@ services:
     image: prom/prometheus:v3.5.0
     container_name: mc-prometheus-9090
     restart: unless-stopped
+    mem_limit: 1g
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host
     user: "1000:10"
     command:
@@ -20,6 +22,8 @@ services:
     image: prom/node-exporter:v1.9.1
     container_name: mc-node-exporter-9100
     restart: unless-stopped
+    mem_limit: 128m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host
     pid: host
     command:
@@ -35,6 +39,8 @@ services:
     image: prometheuscommunity/smartctl-exporter:v0.14.0
     container_name: mc-smartctl-exporter-9633
     restart: unless-stopped
+    mem_limit: 128m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host
     user: root
     command: ["--web.listen-address=127.0.0.1:9633"]
@@ -50,6 +56,8 @@ services:
     image: mc-collector:local
     container_name: mc-collector-9101
     restart: unless-stopped
+    mem_limit: 128m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host
     env_file: .env                 # service logins (not in git, see .env.example)
     environment:
@@ -67,6 +75,8 @@ services:
     image: mc-web:local
     container_name: mc-web-8800
     restart: unless-stopped
+    mem_limit: 128m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host
     environment:
       PORT: 8800

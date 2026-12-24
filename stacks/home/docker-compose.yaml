@@ -6,6 +6,8 @@ services:
     image: home:local
     container_name: home-3001
     restart: unless-stopped
+    mem_limit: 512m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host
     env_file:
       - .env                        # QBT_USER/QBT_PASS, KUMA_API_KEY, NTFY_URL (not in git)

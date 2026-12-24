@@ -18,6 +18,8 @@ services:
     image: ghcr.io/tecnativa/docker-socket-proxy:latest
     container_name: dockerproxy-2375
     restart: unless-stopped
+    mem_limit: 128m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     environment:
       CONTAINERS: 1
       POST: 0
