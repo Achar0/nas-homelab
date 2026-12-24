@@ -18,6 +18,10 @@ ssh "$NAS" 'cd /volume1/docker && find adguard adguard-away homepage dockge upti
 # UGREEN app-store qBittorrent (compose only)
 ssh "$NAS" 'cat /volume1/@appstore/com.ugreen.docker.qbittorrent/docker-compose.yaml' > stacks/qbittorrent/docker-compose.yaml
 
+# The code of quando-esco is in its own repo: only the compose file is mirrored here
+mkdir -p stacks/quando-esco
+ssh "$NAS" 'cat /volume1/docker/quando-esco/compose.yaml' > stacks/quando-esco/compose.yaml
+
 # The NAS marks everything executable; only the iPhone backup scripts need to be
 find stacks -type f -perm /111 -not -path "stacks/iphone-backup/bin/*" -not -path "stacks/iphone-backup/tests/*" -exec chmod 644 {} +
 

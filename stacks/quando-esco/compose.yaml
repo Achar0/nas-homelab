@@ -1,0 +1,16 @@
+services:
+  quando-esco:
+    build: .
+    container_name: quando-esco
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    # It only connects out, to Telegram and the two transport services: no ports
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # The bot takes about 40 MB. The rest is for reading a calendar, once in a while
+    mem_limit: 256m
+    logging:
+      options: { max-size: "1m", max-file: "3" }
