@@ -69,8 +69,8 @@ window.HOMELAB = {
     },
     {
       id: "desk", label: "Desk display", sub: "spare phone · app", icon: "phone", col: 1, row: 4,
-      needs: ["router"], soft: ["caddy", "home"],
-      facts: { "Shows": "today's plan, weather, NAS status, battery", "Calendar": "read on the phone, never sent to the NAS", "Talks to": "Home /api/desk over HTTPS, bearer token", "Code": "Achar0/nas-homelab-desk" },
+      needs: ["router"], soft: ["caddy", "home", "quando"],
+      facts: { "Shows": "today's plan, when to leave, weather, NAS status, battery", "Calendar": "read on the phone, never sent to the NAS", "Talks to": "Home /api/desk over HTTPS, bearer token", "Code": "Achar0/nas-homelab-desk" },
       notes: ["Reports its battery to Home, which sends ntfy reminders to plug in (≤ 25 %) and unplug (≥ 80 %)."],
       onFail: "Only the desk display is affected; with Home unreachable it says so and keeps the plan.",
     },
@@ -153,7 +153,7 @@ window.HOMELAB = {
         "Only connects out, so nothing is open on the router or on the home network.",
         "The calendar is kept in data/ on the NAS. The route service only gets the start, the destination and the time.",
       ],
-      onFail: "No trips, and no message before a lesson. Home says so if it stays stopped. Nothing else depends on it.",
+      onFail: "No trips, and no message before a lesson. Home says so if it stays stopped. The desk display loses the time to leave, nothing else.",
     },
 
     // Media
@@ -305,6 +305,7 @@ window.HOMELAB = {
     { a: "home", b: "autobangumi", type: "app", quiet: true, label: "missing episodes" },
     { a: "home", b: "internet", type: "push", quiet: true, label: "ntfy, Telegram" },
     { a: "home", b: "proxy", type: "docker", quiet: true },
+    { a: "quando", b: "home", type: "app", quiet: true, label: "next trip (a file)" },
     { a: "mission", b: "prometheus", type: "metrics" },
     { a: "mission", b: "netwatch", type: "app" },
     { a: "prometheus", b: "proxy", type: "metrics", quiet: true },
@@ -361,7 +362,7 @@ window.HOMELAB = {
     },
     {
       id: "telegram", title: "Asking the NAS on Telegram",
-      path: ["remote", "internet", "home", "prometheus"],
+      path: ["remote", "internet", "home", "prometheus", "home"],
       steps: [
         "You send /status to your own bot, from anywhere.",
         "Home keeps a question open with Telegram, so the message arrives without any port open on the router.",
@@ -377,6 +378,15 @@ window.HOMELAB = {
         "The trips come back, and it checks the delays of the trains with ViaggiaTreno.",
         "It writes to you through Telegram, without waiting for a question.",
         "The phone shows when to leave and how to get back. Tomorrow it writes again only if something changes, and just before you leave.",
+      ],
+    },
+    {
+      id: "desk-trip", title: "The time to leave, on the desk",
+      path: ["quando", "home", "caddy", "desk"],
+      steps: [
+        "quando-esco keeps the next trip in a small file, timetable and delays apart. Home can read that one folder and nothing else of the bot.",
+        "Every minute the display asks Home, over HTTPS and with its own token.",
+        "It shows when to leave and by what. Delays read more than ten minutes ago are left out: a timetable must never look live.",
       ],
     },
     {

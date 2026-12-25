@@ -31,4 +31,5 @@ services:
       - ../backup-marks:/backup-marks:ro
       - ../autobangumi/data:/autobangumi:ro   # its list of downloaded episodes (episodes.py)
       - ../iphone-backup/data/last_success:/iphone-last-success:ro
+      - ../quando-esco/data/share:/quando-esco:ro   # when to leave home, for the desk display. Only this folder: the calendar is next to it
       - ../admin-auth:/admin-auth    # admin login (not in git). The folder, so an atomic replace reaches the container

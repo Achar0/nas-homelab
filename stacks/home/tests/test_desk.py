@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import unittest
@@ -37,8 +38,30 @@ class Status(unittest.TestCase):
         self.assertEqual(desk.status(items[:1]), {"ok": True, "items": []})
 
     def test_view_shape(self):
-        v = desk.view({"items": []}, None, 1797528912.7)
-        self.assertEqual(v, {"status": {"ok": True, "items": []}, "weather": None, "now": 1797528912})
+        v = desk.view({"items": []}, None, None, 1797528912.7)
+        self.assertEqual(v, {"status": {"ok": True, "items": []}, "weather": None, "trip": None, "now": 1797528912})
+
+
+class Trip(unittest.TestCase):
+    """The file of quando-esco: its format is in that repo's README."""
+    GOOD = {"leave": 1771836060, "arrive": 1771838520, "title": "Analisi 1", "way": "M3 09:47 → S5 09:58",
+            "live": "M3 09:47 → S5 09:58 (+6)", "checked": 1771835400, "trouble": ""}
+
+    def test_passed_on_as_it_is(self):
+        self.assertEqual(desk.trip(json.dumps(self.GOOD), 1771835500), self.GOOD)
+        self.assertEqual(desk.trip(json.dumps(self.GOOD | {"extra": 1}), 1771835500), self.GOOD)
+
+    def test_nothing_to_leave_for(self):
+        self.assertIsNone(desk.trip("{}", 1771835500))
+        self.assertIsNone(desk.trip(json.dumps(self.GOOD), 1771836060 + 601))      # the bot stopped before taking it away
+
+    def test_a_broken_file_shows_nothing(self):
+        for text in ("", "[]", "null", "3", '{"leave": ', json.dumps(self.GOOD | {"leave": "soon"}), json.dumps(self.GOOD | {"arrive": None}),
+                     '{"leave": 1e999}', json.dumps({k: v for k, v in self.GOOD.items() if k != "way"})):
+            self.assertIsNone(desk.trip(text, 1771835500), text)
+
+    def test_long_texts_are_cut(self):
+        self.assertEqual(len(desk.trip(json.dumps(self.GOOD | {"title": "x" * 999}), 1771835500)["title"]), 200)
 
 
 class Battery(unittest.TestCase):

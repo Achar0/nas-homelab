@@ -7,7 +7,7 @@ Every Docker stack running on the NAS is mirrored here, with secrets removed, so
 - **Home admin** (the owner's page, behind the admin login): `https://<nas-name>.<tailnet>.ts.net:3443/admin/`
 - **Mission Control** (performance history): `https://<nas-name>.<tailnet>.ts.net:8843` — needs the admin login
 - **Last full review:** 2026-11-06
-- **Interactive map:** https://achar0.github.io/nas-homelab/ — every component, its links and dependencies, guided flows and a failure simulator. Source in [`site/`](site/); topology in [`site/js/data.js`](site/js/data.js).
+- **Interactive map:** https://achar0.github.io/nas-homelab/ — every component, its links and dependencies, guided flows and a failure simulator. Source in [`site/`](site/); topology in [`site/js/data.js`](site/js/data.js), checked by `node --test tests/map.test.mjs`.
 
 ---
 
@@ -175,6 +175,8 @@ Notes per service:
   - Only its [compose file](stacks/quando-esco/compose.yaml) is mirrored here. The code, its tests and what it can do are in [its own repo](https://github.com/Achar0/quando-esco).
   - It only connects out: to Telegram, [Transitous](https://transitous.org/) (routes and timetables), ViaggiaTreno (train delays) and HelloBus (buses in Bologna). No port, so nothing for Caddy or Uptime Kuma to watch; Home says so if the container stays stopped.
   - It answers one private chat, the owner's. The token is in `.env`; lessons, saved places and past delays are in `data/`, a folder only the owner can open. Telegram can read the messages, as with any bot.
+  - The next time to leave home is also on the [desk display](#5-home-landing-page), through Home: a trip being followed, or the plan written the evening before.
+  - If ViaggiaTreno or Transitous says nothing for two days, the bot writes it in the chat: they are free services that can change without notice.
   - **If `data/` is lost:** the log shows a new link to pair the phone (`docker logs quando-esco`), then send the calendar again. There is no separate backup.
   - **Update:** its repo publishes the image, already tested, after every change. The NAS takes it with `scripts/update.sh quando-esco` or with *Update* in Dockge; `.env` and `data/` are not touched.
 
@@ -360,7 +362,7 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 **Desk display.** An Android app (own code, its own repo: [Achar0/nas-homelab-desk](https://github.com/Achar0/nas-homelab-desk)) on the spare Xiaomi phone, standing sideways next to the desk. Design: [`docs/superpowers/specs/2026-12-17-desk-display-design.md`](docs/superpowers/specs/2026-12-17-desk-display-design.md).
 
 - **Endpoints** (all three need `Authorization: Bearer <DESK_TOKEN>`; with `DESK_TOKEN` empty in `home/.env` they answer 404, a wrong token gets 401, the admin cookie gives no access):
-  - `GET /api/desk` → `{status: {ok, items: [{title, level}]}, weather, now}`: attention titles (urgent first) and the TV weather (with Italian copy).
+  - `GET /api/desk` → `{status: {ok, items: [{title, level}]}, weather, trip, now}`: attention titles (urgent first), the TV weather (with Italian copy) and the next time to leave home. `trip` is the [file that quando-esco keeps](https://github.com/Achar0/quando-esco#show-it-on-a-display) in `data/share/`, or null. Home sees only that folder, read-only: the calendar and the bot's token are out of its reach. **On a new NAS start quando-esco before Home**, or Docker makes that folder for root and the bot can't write in it.
   - `POST /api/desk/battery` `{level, charging}` → 204. Normal-priority ntfy reminders: "Carica lo schermo" at ≤ 25 % on battery, "Stacca il caricatore" at ≥ 80 % while charging. One per plug/unplug cycle; 23:00–06:00 they are held and sent at 06:00 if still true. The push switch in Settings silences them too. State in `data/state.json` under `desk`.
   - `GET /api/desk/details` → `{now, weather, storage, network, tailscale, lan}`: the app's swipeable screens. It is fetched only while one of them is shown, and cached 15 s. Sources:
     - weather: the hourly Open-Meteo data already fetched;
@@ -601,6 +603,8 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 - **Updates with one command** ([Updating](#updating)): `scripts/update.sh <stack>` updates an app or our own code, checks that it works and otherwise puts back what was running. Dependabot proposes the fixed versions once a month.
 - **Every app is on its current version:** AdGuard Home, Uptime Kuma, Speedtest, Glances, Tailscale, the Docker proxy, Prometheus 3.17 with its two exporters, and Caddy 2.11.9, which fixes security problems.
 - **Own code** runs on Python 3.14. Its libraries are installed only if their checksums match, and the tests run inside the image that the NAS builds. The iPhone backup's image is also tried on GitHub, with a made-up iPhone.
+- **Map:** the flow "Asking the NAS on Telegram" stopped with an error at its last step. The map's data now has a test, which GitHub runs.
+- **The time to leave, on the desk display:** quando-esco keeps the next trip in a file, Home passes it on, the display shows it. The bot also says when a timetable service has been silent for two days.
 - **quando-esco** comes from the image that its repo publishes, so updating it no longer needs the PC.
 - **Disk check of December finished:** no errors in the files, and the two disks are identical.
 

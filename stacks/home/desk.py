@@ -5,6 +5,7 @@ plug/unplug cycle and re-arms only when the charging state changes, so a battery
 threshold never pushes twice. In quiet hours a reminder is held and sent at 06:00 if still true.
 """
 import hmac
+import json
 
 LOW = 25          # % on battery: "plug it in"
 FULL = 80         # % while charging: "unplug it"
@@ -12,6 +13,7 @@ QUIET_FROM = 23   # local hour
 QUIET_UNTIL = 6
 TEXT = {"low": "Carica lo schermo ({} %)", "full": "Stacca il caricatore ({} %)"}
 RANK = {"urgent": 0}  # urgent first, everything else after in Home's order
+GONE = 600            # seconds after the time to leave
 
 
 def token_ok(header, token):
@@ -26,8 +28,19 @@ def status(items):
     return {"ok": not out, "items": out}
 
 
-def view(attention, weather_fresh, now):
-    return {"status": status((attention or {}).get("items") or []), "weather": weather_fresh, "now": int(now)}
+def trip(text, now):
+    """The next time to leave home, from the file that quando-esco keeps. None: nothing to leave for, or a file it didn't
+    write. Whether its delays are still fresh is up to the display, which may keep an answer while the NAS is off."""
+    try:
+        t = json.loads(text)
+        out = {k: int(t[k]) for k in ("leave", "arrive", "checked")} | {k: str(t[k])[:200] for k in ("title", "way", "live", "trouble")}
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return None
+    return out if out["leave"] > now - GONE else None      # the bot takes it away by itself, unless it has stopped
+
+
+def view(attention, weather_fresh, next_trip, now):
+    return {"status": status((attention or {}).get("items") or []), "weather": weather_fresh, "trip": next_trip, "now": int(now)}
 
 
 def _quiet(local):
