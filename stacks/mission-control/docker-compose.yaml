@@ -2,7 +2,7 @@
 # Everything listens on 127.0.0.1 only, except the page itself (web, :8800).
 services:
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     container_name: mc-prometheus-9090
     restart: unless-stopped
     mem_limit: 1g
@@ -19,7 +19,7 @@ services:
       - ./data/prometheus:/prometheus
 
   node-exporter:
-    image: prom/node-exporter:v1.9.1
+    image: prom/node-exporter:v1.13.1
     container_name: mc-node-exporter-9100
     restart: unless-stopped
     mem_limit: 128m
@@ -36,7 +36,7 @@ services:
 
   # Drive health. Needs raw access to exactly these drives (approved 2026-11-06); not privileged.
   smartctl-exporter:
-    image: prometheuscommunity/smartctl-exporter:v0.14.0
+    image: prometheuscommunity/smartctl-exporter:v0.15.0
     container_name: mc-smartctl-exporter-9633
     restart: unless-stopped
     mem_limit: 128m

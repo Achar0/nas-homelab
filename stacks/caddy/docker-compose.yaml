@@ -2,7 +2,7 @@
 # Tailscale's own CA through tailscaled's local socket.
 services:
   caddy:
-    image: caddy:2.11.7
+    image: caddy:2.11.9
     container_name: caddy
     restart: unless-stopped
     mem_limit: 256m
