@@ -1,5 +1,7 @@
 services:
   quando-esco:
+    # GitHub builds it from this repo, after the tests. To run your own changes: docker compose up -d --build
+    image: ghcr.io/achar0/quando-esco:latest
     build: .
     container_name: quando-esco
     restart: unless-stopped

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 # Self-managed stacks in /volume1/docker (only config files, never .env or data/)
 ssh "$NAS" 'cd /volume1/docker && find adguard adguard-away homepage dockge uptime-kuma autobangumi speedtest-tracker glances netwatch minecraft_server tailscale mission-control home paperless caddy iphone-backup \
-    -maxdepth 3 -type f \( -name "docker-compose.yaml" -o -name "Dockerfile" -o -name "*.py" \
+    -maxdepth 3 -type f \( -name "docker-compose.yaml" -o -name "Dockerfile" -o -name "*.py" -o -name "requirements.txt" \
     -o -path "homepage/config/settings.yaml" -o -path "homepage/config/services.yaml" \
     -o -path "homepage/config/widgets.yaml" -o -path "homepage/config/bookmarks.yaml" \
     -o -path "homepage/docker-proxy.cfg" -o -path "caddy/Caddyfile" -o -path "homepage/config/docker.yaml" -o -path "homepage/config/custom.css" -o -path "netwatch/static/*" \

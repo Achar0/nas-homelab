@@ -1,7 +1,8 @@
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
-# maxminddb reads the DB-IP geolocation database
-RUN uv pip install --system --no-cache maxminddb==2.6.2
+FROM python:3.14-slim
 WORKDIR /app
+# Standard library plus maxminddb (reads the DB-IP geolocation database). The checksums make it the same code that was tested
+COPY requirements.txt ./
+RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements.txt
 COPY app.py auth.py ./
 COPY static ./static
 USER 1000:10

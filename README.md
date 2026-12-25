@@ -176,12 +176,7 @@ Notes per service:
   - It only connects out: to Telegram, [Transitous](https://transitous.org/) (routes and timetables), ViaggiaTreno (train delays) and HelloBus (buses in Bologna). No port, so nothing for Caddy or Uptime Kuma to watch; Home says so if the container stays stopped.
   - It answers one private chat, the owner's. The token is in `.env`; lessons, saved places and past delays are in `data/`, a folder only the owner can open. Telegram can read the messages, as with any bot.
   - **If `data/` is lost:** the log shows a new link to pair the phone (`docker logs quando-esco`), then send the calendar again. There is no separate backup.
-  - **Update**, from its repo on the PC (`.env` and `data/` are not touched; the build takes about 3 min):
-
-    ```sh
-    git archive HEAD compose.yaml Dockerfile .dockerignore .env.example requirements.txt quando_esco \
-      | ssh <user>@192.168.1.14 'cd /volume1/docker/quando-esco && tar -xf - && docker compose up -d --build'
-    ```
+  - **Update:** its repo publishes the image, already tested, after every change. The NAS takes it with `scripts/update.sh quando-esco` or with *Update* in Dockge; `.env` and `data/` are not touched.
 
 - **AdGuard Home**
   - Port 53 is bound to `192.168.1.14` only. Binding `0.0.0.0:53` clashes with the dnsmasq that UGOS runs for its VMs.
@@ -385,7 +380,7 @@ The page on **:3001** (own code, stack [`stacks/home`](stacks/home/)). It replac
 
 ## 6. Netwatch (connection map)
 
-Own code in [`stacks/netwatch`](stacks/netwatch/): Python 3.12 using only the standard library plus `maxminddb`. It runs with host networking.
+Own code in [`stacks/netwatch`](stacks/netwatch/): Python, using only the standard library plus `maxminddb`. It runs with host networking.
 
 - **Data source:** every 5 s it reads the host's TCP table (`/proc/net/tcp`, `/proc/net/tcp6`) and keeps ESTABLISHED connections. It classifies each remote address as *internet*, *LAN* or *Tailscale* (`100.64.0.0/10`). Loopback and Docker bridge traffic are ignored.
 - **Direction:**
@@ -468,9 +463,37 @@ Common tasks:
 |---|---|
 | Apply compose changes | `docker compose up -d` |
 | Reload `.env` | `docker compose up -d --force-recreate` |
-| Update an image | `docker compose pull && docker compose up -d` |
-| Rebuild Netwatch / Mission Control code | `docker compose up -d --build [service]` |
+| Update an app or own code | from the PC: `scripts/update.sh <stack>`, see [Updating](#updating) |
 | Logs | `docker logs --tail 50 <container>` |
+
+### Updating
+
+[`scripts/update.sh`](scripts/update.sh), from the PC (`NAS=user@host`):
+
+```sh
+scripts/update.sh                 # which apps have something newer
+scripts/update.sh adguard         # update one
+scripts/update.sh adguard back    # undo it
+```
+
+It shows what will change and asks. Then it copies the stack's files as in the last commit, downloads or builds the images, and restarts what changed. For twenty seconds it watches the containers, their health checks and their pages: if something is wrong, the files and the images from before go back. If a file was edited on the NAS and never committed, it stops at once.
+
+Where newer versions come from:
+
+| What | Who notices | What to do |
+|---|---|---|
+| Apps that follow a moving name (`adguardhome:latest`, `uptime-kuma:2`) | Home, every day: Settings → Apps | `scripts/update.sh <stack>` |
+| Apps with a fixed version (Prometheus, Caddy, Paperless…) | Home, and a pull request from [Dependabot](.github/dependabot.yml) every month | Read the release notes, merge, `git pull`, `scripts/update.sh <stack>` |
+| Python and the libraries of the own code | Dependabot; the tests run inside the new image | Green: merge, `git pull`, `scripts/update.sh <stack>` |
+| quando-esco | Home. [Its repo](https://github.com/Achar0/quando-esco#update-it) tests and publishes the image | `scripts/update.sh quando-esco`, or *Update* in Dockge |
+| iPhone backup | Nobody: the versions and the checksum are in its [Dockerfile](stacks/iphone-backup/Dockerfile) | When a new iOS breaks it: raise them in a pull request, which tries the image with a made-up iPhone |
+| Mission Control's chart libraries | Nobody: `VENDOR` in [`server.py`](stacks/mission-control/web/server.py) | Raise version and checksum; it downloads them again when it starts |
+| qBittorrent, Firefox | UGOS | [`scripts/after-app-update.sh`](scripts/after-app-update.sh) afterwards |
+
+- **What going back can't undo:** a database that the newer version already converted (Uptime Kuma, Speedtest, Paperless). If the app complains, take its `data/` from the snapshot of the day before, in UGOS.
+- **Space:** the images from before are kept. `docker image prune` on the NAS removes the ones that no longer have a name.
+
+### Files, checks and tokens
 
 Copying files to the NAS:
 
@@ -480,7 +503,7 @@ Copying files to the NAS:
   - `install`, once: the NAS then checks itself on the first Sunday of every month at 00:30 (systemd timer, files in [`scripts/nas/`](scripts/nas/)). First a btrfs scrub (every block against its checksum), then the RAID check (both disks compared). About 3 h and 7 h; everything on the disks is slower meanwhile.
   - Home reads the result by itself: btrfs's error counters through Prometheus, the disk comparison from `/sys/block/md1/md`. It also warns if no check has finished for 40 days, for example because a UGOS update removed the timer: run `install` again.
   - `status` shows progress and, if something is damaged, which files. After restoring them from a snapshot, reset the counter: `sudo btrfs device stats -z /volume1`.
-  - Runs so far: 2026-11-13 (897 GiB, no errors) and 2026-12-24 (files: no errors).
+  - Runs so far: 2026-11-13 (897 GiB, no errors) and 2026-12-24 (no errors in the files, the two disks are identical).
 
 - [`scripts/after-app-update.sh`](scripts/after-app-update.sh): run it after UGOS updates qBittorrent. UGOS recreates the container, so the script puts the memory cap back and checks what an update could have reset:
   - the `/media` folder is still mounted;
@@ -572,6 +595,14 @@ Known limits of HTTPS:
 The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/issues)**: planned features, operations (off-site backup, checks after app updates), wishlist items and the small fixes deferred from code reviews.
 
 ## 12. Changelog
+
+**2026-12-25**
+
+- **Updates with one command** ([Updating](#updating)): `scripts/update.sh <stack>` updates an app or our own code, checks that it works and otherwise puts back what was running. Dependabot proposes the fixed versions once a month.
+- **Every app is on its current version:** AdGuard Home, Uptime Kuma, Speedtest, Glances, Tailscale, the Docker proxy, Prometheus 3.17 with its two exporters, and Caddy 2.11.9, which fixes security problems.
+- **Own code** runs on Python 3.14. Its libraries are installed only if their checksums match, and the tests run inside the image that the NAS builds. The iPhone backup's image is also tried on GitHub, with a made-up iPhone.
+- **quando-esco** comes from the image that its repo publishes, so updating it no longer needs the PC.
+- **Disk check of December finished:** no errors in the files, and the two disks are identical.
 
 **2026-12-24**
 
