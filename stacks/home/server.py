@@ -71,6 +71,7 @@ BACKUP_MARKS = {"iphone": E("IPHONE_MARK", "/iphone-last-success"), "pc": f"{MAR
 UPDATES_PATH = os.path.join(DATA, "updates.json")
 UPDATES_EVERY = 24 * 3600
 EPISODES_DB = E("EPISODES_DB", "/autobangumi/data.db")   # AutoBangumi's own, only read
+TRIP = E("TRIP_FILE", "/quando-esco/next.json")          # when to leave home, kept by the bot quando-esco, only read
 EPISODES_PATH = os.path.join(DATA, "episodes.json")
 TELEGRAM_PATH = os.path.join(DATA, "telegram.json")
 UA = {"User-Agent": "nas-home/1.0 (personal feed reader)"}
@@ -277,6 +278,15 @@ def read_prom():
         "mem_free_pct": prom_one("100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes"),
         "mem_top": read_mem_top(),
     }
+
+
+def next_trip():
+    """For the desk display. The bot may never have written it: then there is nothing to show."""
+    try:
+        with open(TRIP, encoding="utf-8") as f:
+            return desk.trip(f.read(4096), time.time())
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 # ---- Desk details (GET /api/desk/details): read only while a detail screen is shown ----
@@ -1151,7 +1161,7 @@ class Handler(SimpleHTTPRequestHandler):
             if self.desk_denied():
                 return None
             with lock:
-                data = desk.view(LATEST["attention"], weather.fresh(LATEST["weather"], time.time()), time.time())
+                data = desk.view(LATEST["attention"], weather.fresh(LATEST["weather"], time.time()), next_trip(), time.time())
             return self.json(data)
         if path == "/api/desk/details":
             if self.desk_denied():

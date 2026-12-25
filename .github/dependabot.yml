@@ -6,6 +6,8 @@ updates:
     directories: ["/stacks/*"]
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: ugreen/*      # not on Docker Hub, UGOS updates them: looking for them makes the check fail
     groups:
       apps:
         patterns: ["*"]

@@ -832,8 +832,24 @@ class Desk(Base):
         status, _, data = self.call("/api/desk", headers=BEARER)
         self.assertEqual(status, 200)
         body = json.loads(data)
-        self.assertEqual(set(body), {"status", "weather", "now"})
+        self.assertEqual(set(body), {"status", "weather", "trip", "now"})
         self.assertIsInstance(body["status"]["ok"], bool)
+
+    def test_the_trip_comes_from_the_bots_file(self):
+        """With the bot off, or never installed, the display works as before."""
+        real = server.TRIP
+        self.addCleanup(setattr, server, "TRIP", real)
+        server.TRIP = os.path.join(tempfile.mkdtemp(), "next.json")
+        ask = lambda: json.loads(self.call("/api/desk", headers=BEARER)[2])["trip"]
+        self.assertIsNone(ask())
+        leave = int(time.time()) + 1800
+        trip = {"leave": leave, "arrive": leave + 2400, "title": "Analisi 1", "way": "M3 → S5", "live": "", "checked": 0, "trouble": ""}
+        with open(server.TRIP, "w", encoding="utf-8") as f:
+            json.dump(trip, f)
+        self.assertEqual(ask(), trip)
+        with open(server.TRIP, "wb") as f:
+            f.write(b"\xff\xfe")
+        self.assertIsNone(ask())
 
     def test_post_battery(self):
         self.assertEqual(self.battery({"level": 25, "charging": False}), 204)
