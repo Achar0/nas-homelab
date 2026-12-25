@@ -147,7 +147,7 @@ window.HOMELAB = {
     {
       id: "quando", label: "quando-esco", sub: "Telegram bot · no port", icon: "train", col: 3, row: 4,
       needs: ["nas", "volume", "internet"],
-      facts: { "Does": "says when to leave, by train, metro, tram or bus", "Asks": "Transitous, ViaggiaTreno, HelloBus", "Answers": "only its owner, on Telegram", "Code": "Achar0/quando-esco" },
+      facts: { "Does": "says when to leave, by train, metro, tram or bus", "Asks": "Transitous, ViaggiaTreno, HelloBus, the Ministry's list of strikes", "Answers": "only its owner, on Telegram", "Code": "Achar0/quando-esco" },
       notes: [
         "A bot of its own, separate from Home's: this one is for getting around, that one is for the NAS.",
         "Only connects out, so nothing is open on the router or on the home network.",
@@ -375,7 +375,7 @@ window.HOMELAB = {
       path: ["quando", "internet", "quando", "internet", "remote"],
       steps: [
         "At 20:30 quando-esco looks at tomorrow's lessons and asks Transitous how to get there.",
-        "The trips come back, and it checks the delays of the trains with ViaggiaTreno.",
+        "The trips come back. It checks the delays of the trains with ViaggiaTreno, and whether there is a strike at that hour.",
         "It writes to you through Telegram, without waiting for a question.",
         "The phone shows when to leave and how to get back. Tomorrow it writes again only if something changes, and just before you leave.",
       ],
@@ -386,7 +386,7 @@ window.HOMELAB = {
       steps: [
         "quando-esco keeps the next trip in a small file, timetable and delays apart. Home can read that one folder and nothing else of the bot.",
         "Every minute the display asks Home, over HTTPS and with its own token.",
-        "It shows when to leave and by what. Delays read more than ten minutes ago are left out: a timetable must never look live.",
+        "It shows when to leave, by what, and any strike. Delays read more than ten minutes ago are left out: a timetable must never look live.",
       ],
     },
     {
