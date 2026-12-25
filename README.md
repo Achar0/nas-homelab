@@ -611,6 +611,9 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 - **The time to leave, on the desk display:** quando-esco keeps the next trip in a file, Home passes it on, the display shows it. The bot also says when a timetable service has been silent for two days.
 - **Strikes:** quando-esco reads the Ministry of Transport's list and says who stops, and when, in the plan of the evening before, under a trip and with `/scioperi`. The desk display shows it next to the time to leave.
 - **quando-esco** comes from the image that its repo publishes, so updating it no longer needs the PC.
+- **Quieter disks:** with nobody using the NAS, each disk got 19 writes a second; now 13, and less than a tenth of them come from the apps here. Speedtest wrote at every question and every check (4 a second, now 0.4), and Netwatch rewrote 5 MB every minute (now every 15). `scripts/busy-disks.sh` says who keeps the disks busy.
+- **No more warning for ordinary torrent peers** ([Netwatch](#6-netwatch-connection-map)): "Connection to a flagged address" came back every few minutes because a peer was on a list of computers that attack others. That list now counts only for who connects in.
+- **Own apps stop at once** (`init: true`): each update or restart waited ten seconds and then killed them.
 - **Disk check of December finished:** no errors in the files, and the two disks are identical.
 
 **2026-12-24**
