@@ -1,0 +1,32 @@
+# Once a month, one pull request per kind of update. Merging one changes nothing on the NAS: the script does, stack by
+# stack (README, "Updating"). Images that follow a moving name, like adguardhome:latest, aren't here: Home watches them.
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directories: ["/stacks/*"]
+    schedule:
+      interval: monthly
+    groups:
+      apps:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directories: ["/stacks/home", "/stacks/netwatch", "/stacks/mission-control/collector", "/stacks/mission-control/web"]
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directories: ["/stacks/home", "/stacks/netwatch"]
+    schedule:
+      interval: monthly
+    groups:
+      libraries:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

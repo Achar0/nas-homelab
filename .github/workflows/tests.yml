@@ -21,18 +21,13 @@ jobs:
       fail-fast: false
       matrix:
         stack: [home, mission-control/collector, mission-control/web, netwatch]
-    defaults:
-      run:
-        working-directory: stacks/${{ matrix.stack }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"   # as in the Dockerfiles
-      # Home's only library, in the version its Dockerfile installs
-      - if: matrix.stack == 'home'
-        run: pip install "$(grep -o 'cryptography==[0-9.]*' Dockerfile)"
-      - run: python -m unittest discover -s tests
+      # Inside the image the NAS will build, so with its Python and its libraries
+      - run: docker build --pull --tag tested "stacks/${{ matrix.stack }}"
+      - run: >
+          docker run --rm --network none --volume "$PWD/stacks:/stacks:ro" --workdir "/stacks/${{ matrix.stack }}"
+          tested python -m unittest discover -s tests
 
   pages:
     name: pages (JavaScript)

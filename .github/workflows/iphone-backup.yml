@@ -1,0 +1,30 @@
+# Builds the iPhone backup's image from nothing and tries it with a made-up iPhone. Its system (Arch) is always the
+# newest, so this also says whether the image can still be built.
+name: iPhone backup
+
+on:
+  push:
+    branches: [main]
+    paths: ["stacks/iphone-backup/**", ".github/workflows/iphone-backup.yml"]
+  pull_request:
+    paths: ["stacks/iphone-backup/**", ".github/workflows/iphone-backup.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --pull --tag iphone-backup:local stacks/iphone-backup
+      - name: A backup that freezes, one without the PIN, one that is only slow
+        working-directory: stacks/iphone-backup
+        run: |
+          for case in frozen nopin slow; do
+            echo "== $case"
+            tar -cf - bin tests | docker run --rm -i --network none --entrypoint bash iphone-backup:local -c \
+              "mkdir /t && tar -C /t -xf - && bash /t/tests/run.sh $case"
+          done

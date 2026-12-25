@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.14-slim
 # Standard library only: no packages to install
 WORKDIR /app
 COPY sources.py collector.py ./
