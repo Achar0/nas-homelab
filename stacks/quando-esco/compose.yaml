@@ -5,6 +5,7 @@ services:
     build: .
     container_name: quando-esco
     restart: unless-stopped
+    init: true    # without it the bot ignores "stop", and Docker kills it after 10 s
     env_file: .env
     volumes:
       - ./data:/data

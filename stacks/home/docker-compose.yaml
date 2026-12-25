@@ -6,6 +6,7 @@ services:
     image: home:local
     container_name: home-3001
     restart: unless-stopped
+    init: true                      # without it the program ignores "stop", and Docker kills it after 10 s
     mem_limit: 512m
     logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     network_mode: host

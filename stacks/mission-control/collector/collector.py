@@ -1,7 +1,8 @@
 """Mission Control collector: container + service metrics for Prometheus.
 
-Every 15 s it asks Docker (read-only proxy), qBittorrent, AdGuard, Speedtest
-Tracker and Tailscale for their numbers and serves them on 127.0.0.1:9101/metrics.
+Every 15 s it asks Docker (read-only proxy), qBittorrent, AdGuard and Tailscale,
+and every 5 minutes Speedtest Tracker, for their numbers and serves them on
+127.0.0.1:9101/metrics.
 One broken source never hides the others: it just reports mc_up{source=...} 0.
 """
 import base64
@@ -23,6 +24,7 @@ import sources
 E = os.environ.get
 PORT = int(E("PORT", "9101"))
 POLL_S = 15
+SPEED_S = 300         # a speed test is made every six hours, and each question makes Speedtest write to the disks
 DOCKER = E("DOCKER_URL", "http://127.0.0.1:2375")   # or the path of the read-only proxy's socket
 QBT = E("QBT_URL", "http://127.0.0.1:8888")
 ADGUARD = E("ADGUARD_URL", "http://127.0.0.1:8080")
@@ -116,6 +118,18 @@ def fetch_speedtest():
     return list(_last_speed)
 
 
+def every(seconds, fetch):
+    """The same answer for a while. A failure isn't kept: the next round asks again."""
+    kept = {}
+
+    def ask():
+        if not kept or time.monotonic() - kept["at"] >= seconds:
+            kept.clear()
+            kept.update(out=fetch(), at=time.monotonic())
+        return kept["out"]
+    return ask
+
+
 def fetch_tailscale():
     c = _UnixHTTP(TS_SOCKET)
     c.request("GET", "/localapi/v0/status", headers={"Host": "local-tailscaled.sock"})
@@ -142,7 +156,7 @@ def collect_all(fetchers):
 
 
 FETCHERS = {"docker": fetch_docker, "qbittorrent": Qbt(), "adguard": fetch_adguard,
-            "speedtest": fetch_speedtest, "tailscale": fetch_tailscale}
+            "speedtest": every(SPEED_S, fetch_speedtest), "tailscale": fetch_tailscale}
 latest = {"text": ""}
 
 

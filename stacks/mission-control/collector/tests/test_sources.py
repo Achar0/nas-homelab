@@ -188,6 +188,33 @@ class Collect(unittest.TestCase):
         self.assertEqual(running, first)
 
 
+class Every(unittest.TestCase):
+    def test_asks_again_only_when_its_time_has_passed(self):
+        asked, clock = [], [100.0]
+        self.addCleanup(setattr, collector.time, "monotonic", collector.time.monotonic)
+        collector.time.monotonic = lambda: clock[0]
+        ask = collector.every(300, lambda: asked.append(clock[0]) or [len(asked)])
+        self.assertEqual([ask(), ask()], [[1], [1]])
+        clock[0] += 299
+        self.assertEqual(ask(), [1])
+        clock[0] += 1
+        self.assertEqual(ask(), [2])
+
+    def test_a_failure_is_not_kept(self):
+        """Right after a restart of the NAS Speedtest isn't up yet: five minutes without its card would be too many."""
+        answers = [OSError("not yet"), [7]]
+
+        def fetch():
+            a = answers.pop(0)
+            if isinstance(a, Exception):
+                raise a
+            return a
+        ask = collector.every(300, fetch)
+        with self.assertRaises(OSError):
+            ask()
+        self.assertEqual([ask(), ask()], [[7], [7]])
+
+
 class DockerSocket(unittest.TestCase):
     def test_reads_over_a_unix_socket(self):
         with tempfile.TemporaryDirectory() as d:

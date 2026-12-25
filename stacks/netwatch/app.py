@@ -12,6 +12,7 @@ import ipaddress
 import json
 import os
 import shutil
+import signal
 import struct
 import sys
 import threading
@@ -31,6 +32,7 @@ TORRENT_PORT = int(os.environ.get("TORRENT_PORT", "6888"))
 HOME_URL = os.environ.get("HOME_URL", "http://127.0.0.1:3001")
 NTFY_URL = os.environ.get("NTFY_URL", "")  # e.g. https://ntfy.sh/<topic>; empty = no phone alerts
 POLL_S = 5
+SAVE_S = 15 * 60      # the history is some MB: written every minute it kept the disks awake, 7 GB a day
 HISTORY_S = 24 * 3600
 UA = {"User-Agent": "netwatch-nas/1.0"}
 HTTPS_PORT = int(os.environ.get("HTTPS_PORT", "8793"))
@@ -43,9 +45,10 @@ LOCAL_SERVICES = {22: "SSH", 53: "DNS", 80: "UGOS", 443: "UGOS", 445: "SMB", 944
                   8800: "Mission Control"}
 REMOTE_SERVICES = {443: "HTTPS", 80: "HTTP", 53: "DNS", 853: "DNS over TLS", 123: "Time",
                    993: "Mail", 22: "SSH"}
+ATTACKERS = "blocklist.de (reported attackers)"
 BLOCKLISTS = {
     "FireHOL level 1": "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset",
-    "blocklist.de (reported attackers)": "https://lists.blocklist.de/lists/all.txt",
+    ATTACKERS: "https://lists.blocklist.de/lists/all.txt",
 }
 VENDOR = {
     "d3.min.js": "https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js",
@@ -157,6 +160,14 @@ def blocklisted(ip):
     return hits
 
 
+def reasons(ip, inbound, port, service):
+    """Why a connection with the internet is red. Empty when it's normal."""
+    if inbound:   # on the torrent port anyone may connect: that's how torrents work
+        return [] if port == TORRENT_PORT else [*blocklisted(ip), f"Inbound from the internet to {service}"]
+    # Who attacks others is no danger to call, and torrent peers are often on that list
+    return [name for name in blocklisted(ip) if name != ATTACKERS]
+
+
 # ---------- Connection table ----------
 def parse_proc(path, v6):
     try:
@@ -209,13 +220,8 @@ def poll():
             service = LOCAL_SERVICES.get(lport, f"port {lport}")
         else:
             service = REMOTE_SERVICES.get(rport, "Torrent peer" if rport > 1024 else f"port {rport}")
-        reasons = []
-        if sc == "internet":
-            reasons += blocklisted(rip)
-            if inbound and lport != TORRENT_PORT:
-                reasons.append(f"Inbound from the internet to {service}")
-        current.append({"ip": str(rip), "scope": sc, "dir": "in" if inbound else "out",
-                        "port": port, "service": service, "flag": reasons})
+        current.append({"ip": str(rip), "scope": sc, "dir": "in" if inbound else "out", "port": port, "service": service,
+                        "flag": reasons(rip, inbound, lport, service) if sc == "internet" else []})
     with lock:
         hist = state["history"]
         for c in current:
@@ -316,16 +322,27 @@ def snapshot():
     }
 
 
+saving = threading.Lock()   # the worker and a stop can both be saving
+
+
 def save_history():
-    with lock:
-        data = json.dumps(state["history"])
-    with open(os.path.join(DATA, "history.json.part"), "w") as f:
-        f.write(data)
-    os.replace(os.path.join(DATA, "history.json.part"), os.path.join(DATA, "history.json"))
+    with saving:
+        with lock:
+            data = json.dumps(state["history"])
+        with open(os.path.join(DATA, "history.json.part"), "w") as f:
+            f.write(data)
+        os.replace(os.path.join(DATA, "history.json.part"), os.path.join(DATA, "history.json"))
+
+
+def stop(*_):
+    """Docker stops or updates the container: keep what was seen since the last save."""
+    save_history()
+    sys.exit(0)
 
 
 def worker():
-    last_save = last_lists = last_geo = 0
+    last_lists = last_geo = 0
+    last_save = time.time()
     while True:
         try:
             now = time.time()
@@ -336,7 +353,7 @@ def worker():
                 load_blocklists()
                 last_lists = now
             poll()
-            if now - last_save > 60:
+            if now - last_save > SAVE_S:
                 save_history()
                 last_save = now
         except Exception as e:
@@ -416,6 +433,7 @@ if __name__ == "__main__":
         state["history"] = json.load(open(os.path.join(DATA, "history.json")))
     except Exception:
         pass
+    signal.signal(signal.SIGTERM, stop)
     ensure_vendor()
     threading.Thread(target=worker, daemon=True).start()
     log("netwatch on port", PORT)
