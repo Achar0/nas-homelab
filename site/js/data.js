@@ -11,7 +11,7 @@
 //   onFail    what the user notices when this node fails
 
 window.HOMELAB = {
-  reviewed: "2026-12-24",
+  reviewed: "2026-12-25",
   repo: "https://github.com/Achar0/nas-homelab",
 
   // Sections, by grid columns/rows. Each is drawn as its own panel; part: "nas" sits under the NAS title.
