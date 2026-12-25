@@ -34,6 +34,7 @@ def trip(text, now):
     try:
         t = json.loads(text)
         out = {k: int(t[k]) for k in ("leave", "arrive", "checked")} | {k: str(t[k])[:200] for k in ("title", "way", "live", "trouble")}
+        out["strike"] = str(t.get("strike") or "")[:200]      # who is on strike at that hour: a bot older than 25/12/2026 doesn't say it
     except (ValueError, TypeError, KeyError, OverflowError):
         return None
     return out if out["leave"] > now - GONE else None      # the bot takes it away by itself, unless it has stopped

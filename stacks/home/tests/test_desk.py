@@ -45,11 +45,15 @@ class Status(unittest.TestCase):
 class Trip(unittest.TestCase):
     """The file of quando-esco: its format is in that repo's README."""
     GOOD = {"leave": 1771836060, "arrive": 1771838520, "title": "Analisi 1", "way": "M3 09:47 → S5 09:58",
-            "live": "M3 09:47 → S5 09:58 (+6)", "checked": 1771835400, "trouble": ""}
+            "live": "M3 09:47 → S5 09:58 (+6)", "checked": 1771835400, "trouble": "", "strike": "Trenord"}
 
     def test_passed_on_as_it_is(self):
         self.assertEqual(desk.trip(json.dumps(self.GOOD), 1771835500), self.GOOD)
         self.assertEqual(desk.trip(json.dumps(self.GOOD | {"extra": 1}), 1771835500), self.GOOD)
+
+    def test_a_bot_that_knows_nothing_of_strikes(self):
+        for old in ({k: v for k, v in self.GOOD.items() if k != "strike"}, self.GOOD | {"strike": None}):
+            self.assertEqual(desk.trip(json.dumps(old), 1771835500), self.GOOD | {"strike": ""})
 
     def test_nothing_to_leave_for(self):
         self.assertIsNone(desk.trip("{}", 1771835500))

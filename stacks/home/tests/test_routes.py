@@ -843,7 +843,8 @@ class Desk(Base):
         ask = lambda: json.loads(self.call("/api/desk", headers=BEARER)[2])["trip"]
         self.assertIsNone(ask())
         leave = int(time.time()) + 1800
-        trip = {"leave": leave, "arrive": leave + 2400, "title": "Analisi 1", "way": "M3 → S5", "live": "", "checked": 0, "trouble": ""}
+        trip = {"leave": leave, "arrive": leave + 2400, "title": "Analisi 1", "way": "M3 → S5", "live": "", "checked": 0,
+                "trouble": "", "strike": "treni"}
         with open(server.TRIP, "w", encoding="utf-8") as f:
             json.dump(trip, f)
         self.assertEqual(ask(), trip)
