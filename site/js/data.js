@@ -147,7 +147,7 @@ window.HOMELAB = {
     {
       id: "quando", label: "quando-esco", sub: "Telegram bot · no port", icon: "train", col: 3, row: 4,
       needs: ["nas", "volume", "internet"],
-      facts: { "Does": "says when to leave, by train, metro, tram or bus", "Asks": "Transitous, ViaggiaTreno, HelloBus, the Ministry's list of strikes", "Answers": "only its owner, on Telegram", "Code": "Achar0/quando-esco" },
+      facts: { "Does": "says when to leave, by train, metro, tram or bus", "Asks": "Transitous, ViaggiaTreno, HelloBus, the Ministry's list of strikes, Open-Meteo", "Answers": "only its owner, on Telegram", "Code": "Achar0/quando-esco" },
       notes: [
         "A bot of its own, separate from Home's: this one is for getting around, that one is for the NAS.",
         "Only connects out, so nothing is open on the router or on the home network.",

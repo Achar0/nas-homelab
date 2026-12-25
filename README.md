@@ -173,10 +173,10 @@ Notes per service:
 - **quando-esco**
   - A second Telegram bot, separate from Home's ([§5](#5-home-landing-page)): that one is about the NAS, this one is about getting around. Each has its own token, so one can be replaced or switched off without the other.
   - Only its [compose file](stacks/quando-esco/compose.yaml) is mirrored here. The code, its tests and what it can do are in [its own repo](https://github.com/Achar0/quando-esco).
-  - It only connects out: to Telegram, [Transitous](https://transitous.org/) (routes and timetables), ViaggiaTreno (train delays), HelloBus (buses in Bologna) and the [Ministry of Transport](https://scioperi.mit.gov.it/) (strikes). No port, so nothing for Caddy or Uptime Kuma to watch; Home says so if the container stays stopped.
+  - It only connects out: to Telegram, [Transitous](https://transitous.org/) (routes and timetables), ViaggiaTreno (train delays), HelloBus (buses in Bologna), the [Ministry of Transport](https://scioperi.mit.gov.it/) (strikes) and [Open-Meteo](https://open-meteo.com/) (rain). No port, so nothing for Caddy or Uptime Kuma to watch; Home says so if the container stays stopped.
   - It answers one private chat, the owner's. The token is in `.env`; lessons, saved places and past delays are in `data/`, a folder only the owner can open. Telegram can read the messages, as with any bot.
   - The next time to leave home is also on the [desk display](#5-home-landing-page), through Home: a trip being followed, or the plan written the evening before.
-  - If ViaggiaTreno, Transitous or the list of strikes says nothing for two days, the bot writes it in the chat: they are free services that can change without notice.
+  - If ViaggiaTreno, Transitous, the list of strikes or the forecast says nothing for two days, the bot writes it in the chat: they are free services that can change without notice.
   - **If `data/` is lost:** the log shows a new link to pair the phone (`docker logs quando-esco`), then send the calendar again. There is no separate backup.
   - **Update:** its repo publishes the image, already tested, after every change. The NAS takes it with `scripts/update.sh quando-esco` or with *Update* in Dockge; `.env` and `data/` are not touched.
 
@@ -610,6 +610,7 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 - **Map:** the flow "Asking the NAS on Telegram" stopped with an error at its last step. The map's data now has a test, which GitHub runs.
 - **The time to leave, on the desk display:** quando-esco keeps the next trip in a file, Home passes it on, the display shows it. The bot also says when a timetable service has been silent for two days.
 - **Strikes:** quando-esco reads the Ministry of Transport's list and says who stops, and when, in the plan of the evening before, under a trip and with `/scioperi`. The desk display shows it next to the time to leave.
+- **Umbrella:** quando-esco adds a line when rain or snow is likely while you're outdoors, there or on the way back. The weather service gets an area of ten kilometres, not the address.
 - **quando-esco** comes from the image that its repo publishes, so updating it no longer needs the PC.
 - **Quieter disks:** with nobody using the NAS, each disk got 19 writes a second; now 13, and less than a tenth of them come from the apps here. Speedtest wrote at every question and every check (4 a second, now 0.4), and Netwatch rewrote 5 MB every minute (now every 15). `scripts/busy-disks.sh` says who keeps the disks busy.
 - **No more warning for ordinary torrent peers** ([Netwatch](#6-netwatch-connection-map)): "Connection to a flagged address" came back every few minutes because a peer was on a list of computers that attack others. That list now counts only for who connects in.

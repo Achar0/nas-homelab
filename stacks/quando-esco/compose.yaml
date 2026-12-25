@@ -9,7 +9,7 @@ services:
     env_file: .env
     volumes:
       - ./data:/data
-    # It only connects out, to Telegram, the transport services and the list of strikes: no ports
+    # It only connects out, to Telegram and to the sources in the README: no ports
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
