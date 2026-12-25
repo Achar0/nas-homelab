@@ -5,10 +5,11 @@ services:
     build: .
     container_name: quando-esco
     restart: unless-stopped
+    init: true    # without it the bot ignores "stop", and Docker kills it after 10 s
     env_file: .env
     volumes:
       - ./data:/data
-    # It only connects out, to Telegram and the two transport services: no ports
+    # It only connects out, to Telegram, the transport services and the list of strikes: no ports
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

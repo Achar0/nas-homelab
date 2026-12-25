@@ -211,6 +211,7 @@ Notes per service:
   - Its `config/config.json` contains the qBittorrent password, so it is **not** in this repo.
 - **Speedtest Tracker**
   - `APP_KEY` is in its `.env`.
+  - `SESSION_DRIVER: cookie`, as its authors suggest. The image alone keeps the sessions in the database, and Uptime Kuma's check made a new one every minute.
   - Homepage reads results with a token that has the `results:read` ability, stored as `HOMEPAGE_VAR_SPEEDTEST_KEY`.
   - A token stops working when the user who owns it is deleted. If the dashboard card shows *API Error*, recreate the token (see [§8](#8-operations)).
 - **Uptime Kuma**
@@ -391,10 +392,11 @@ Own code in [`stacks/netwatch`](stacks/netwatch/): Python, using only the standa
 - **Geolocation:** DB-IP City Lite (CC BY 4.0, attribution shown in the UI).
   - Downloaded monthly to `data/`, falling back to the previous month.
   - Offline: no address is ever sent to a third party.
-- **Red flags:** an address is red if it is either:
-  1. on **FireHOL level 1** or **blocklist.de/all**, refreshed every 12 h. Private and bogon ranges in FireHOL are ignored; or
-  2. connecting **in** from the internet to anything other than the torrent port (`TORRENT_PORT`, 6888).
-- **History:** 24 h, saved to `data/history.json` every minute.
+- **Red flags** (lists refreshed every 12 h):
+  1. **Incoming** from the internet to anything other than the torrent port (`TORRENT_PORT`, 6888): always red. On the torrent port never: any peer may connect there.
+  2. **Outgoing** to an address on **FireHOL level 1**: hijacked networks and the servers that control infected computers. Its private and bogon ranges are ignored.
+  - **blocklist.de** lists computers that attack others. It adds a reason to an incoming connection and isn't used for outgoing ones: torrent peers are often on it, and a single one can bring Home's warning back for weeks.
+- **History:** 24 h, saved to `data/history.json` every 15 minutes and when the container stops.
 - **Phone alert:** a newly flagged address triggers an ntfy notification (`NTFY_URL`, same topic as Uptime Kuma).
   - One alert per address per 24 h.
   - Flags found in the same poll are grouped into one message.
@@ -403,13 +405,13 @@ Own code in [`stacks/netwatch`](stacks/netwatch/): Python, using only the standa
 - **UI:** `static/index.html`, a d3 Equal Earth map with lines from home (Milan, `HOME_LAT/LON`) plus a side panel. `static/` is mounted read-only, so page edits need no rebuild. `app.py` changes need `docker compose up -d --build`.
 - **Limits:**
   - TCP only: uTP/UDP torrent peers and DNS queries are invisible.
+  - A torrent peer that listens on port 443 is shown as HTTPS. They are common: about one address in ten.
   - Only the NAS's own connections.
   - City accuracy is approximate; anycast CDNs appear at their registration city.
 
 Verified:
 
-- An IP taken from blocklist.de and an address inside a FireHOL CIDR are both flagged.
-- `1.1.1.1` and `8.8.8.8` are not.
+- An address inside a FireHOL CIDR is flagged; `1.1.1.1` and `8.8.8.8` are not. The rules above have their tests in [`test_connections.py`](stacks/netwatch/tests/test_connections.py).
 
 ## 7. Mission Control (performance history)
 
@@ -431,7 +433,7 @@ A one-screen page for "what happened?": every chart opens on the last 24 h and g
 | `mc-prometheus-9090` | Time-series database, scrape every 15 s, retention 365 days, data in `data/prometheus` | 127.0.0.1:9090 |
 | `mc-node-exporter-9100` | CPU, memory, load, temperatures (hwmon), disk I/O, network, md RAID | 127.0.0.1:9100 |
 | `mc-smartctl-exporter-9633` | SMART for `sda`, `sdb`, `nvme0` (see Security) | 127.0.0.1:9633 |
-| `mc-collector-9101` | Own Python (stdlib only): per-container CPU/RAM via the docker proxy, qBittorrent, AdGuard, Speedtest Tracker, Tailscale (local API socket). A failing source only sets `mc_up{source=…} 0` | 127.0.0.1:9101 |
+| `mc-collector-9101` | Own Python (stdlib only): per-container CPU/RAM via the docker proxy, qBittorrent, AdGuard, Tailscale (local API socket), every 15 s. Speedtest Tracker every 5 minutes: its result changes every six hours, and each answer makes it write to the disks. A failing source only sets `mc_up{source=…} 0` | 127.0.0.1:9101 |
 | `mc-web-8800` | Own Python: serves the page and vendored JS (uPlot, globe.gl, topojson), proxies only Prometheus `query`/`query_range` and Netwatch `/api/state` | **0.0.0.0:8800** (redirects to HTTPS :8843 when `NAS_TS_NAME` is set) |
 
 - Collector logins are in `mission-control/.env` (keys in `.env.example`).
@@ -506,6 +508,8 @@ Copying files to the NAS:
   - Home reads the result by itself: btrfs's error counters through Prometheus, the disk comparison from `/sys/block/md1/md`. It also warns if no check has finished for 40 days, for example because a UGOS update removed the timer: run `install` again.
   - `status` shows progress and, if something is damaged, which files. After restoring them from a snapshot, reset the counter: `sudo btrfs device stats -z /volume1`.
   - Runs so far: 2026-11-13 (897 GiB, no errors) and 2026-12-24 (no errors in the files, the two disks are identical).
+
+- [`scripts/busy-disks.sh`](scripts/busy-disks.sh): **the disks never go quiet?** `NAS=user@host scripts/busy-disks.sh` watches one of them for a minute and lists who reads and writes, app by app. It also says if the monthly check is running.
 
 - [`scripts/after-app-update.sh`](scripts/after-app-update.sh): run it after UGOS updates qBittorrent. UGOS recreates the container, so the script puts the memory cap back and checks what an update could have reset:
   - the `/media` folder is still mounted;
@@ -607,6 +611,9 @@ The to-do list lives in **[GitHub Issues](https://github.com/Achar0/nas-homelab/
 - **The time to leave, on the desk display:** quando-esco keeps the next trip in a file, Home passes it on, the display shows it. The bot also says when a timetable service has been silent for two days.
 - **Strikes:** quando-esco reads the Ministry of Transport's list and says who stops, and when, in the plan of the evening before, under a trip and with `/scioperi`. The desk display shows it next to the time to leave.
 - **quando-esco** comes from the image that its repo publishes, so updating it no longer needs the PC.
+- **Quieter disks:** with nobody using the NAS, each disk got 19 writes a second; now 13, and less than a tenth of them come from the apps here. Speedtest wrote at every question and every check (4 a second, now 0.4), and Netwatch rewrote 5 MB every minute (now every 15). `scripts/busy-disks.sh` says who keeps the disks busy.
+- **No more warning for ordinary torrent peers** ([Netwatch](#6-netwatch-connection-map)): "Connection to a flagged address" came back every few minutes because a peer was on a list of computers that attack others. That list now counts only for who connects in.
+- **Own apps stop at once** (`init: true`): each update or restart waited ten seconds and then killed them.
 - **Disk check of December finished:** no errors in the files, and the two disks are identical.
 
 **2026-12-24**

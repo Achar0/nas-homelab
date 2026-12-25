@@ -105,13 +105,16 @@ REMOTE
 }
 
 if [ -z "$stack" ]; then
-    ssh "$NAS" cat /volume1/docker/home/data/updates.json | python3 -c '
+    # Home's list, without the apps that run another image since then: those have been updated
+    ssh "$NAS" 'cat /volume1/docker/home/data/updates.json; echo; docker ps -q | xargs docker inspect -f "{{slice .Name 1}} {{.Image}}"' | python3 -c '
 import json, sys, time
-data = json.load(sys.stdin)
+data = json.loads(sys.stdin.readline())
+now = dict(line.split() for line in sys.stdin if line.strip())
+items = [i for i in data["items"] if now.get(i["container"]) == i["image"]]
 print("Looked at", time.strftime("%d %b, %H:%M", time.localtime(data["checked"])))
-for i in data["items"]:
+for i in items:
     print(" ", i["stack"].ljust(20), i["container"].ljust(27), " -> ".join(filter(None, (i["current"], i["latest"]))) or "newer image")
-print("  nothing newer" if not data["items"] else "A version with a number is raised in its compose file first: see README, Updating.")'
+print("A version with a number is raised in its compose file first: see README, Updating." if items else "  nothing newer")'
     exit
 fi
 [ -d "stacks/$stack" ] || { echo "No stack called $stack. There are: $(cd stacks && echo *)" >&2; exit 1; }
