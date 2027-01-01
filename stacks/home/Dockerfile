@@ -1,4 +1,4 @@
-FROM python:3.14-slim
+FROM python:3.15-slim
 WORKDIR /app
 # Standard library plus cryptography (passkey signatures). The checksums make it the same code that was tested
 COPY requirements.txt ./
